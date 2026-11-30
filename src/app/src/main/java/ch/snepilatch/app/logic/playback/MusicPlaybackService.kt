@@ -225,63 +225,9 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
     var notificationLeftButton: String = "repeat"
     var notificationRightButton: String = "like"
 
-    // Control-plane keep-awake. ExoPlayer's WAKE_MODE_NETWORK only holds a wake/Wi-Fi lock while the
-    // PLAYER needs the network (i.e. buffering); once a track is buffered it lets the radio sleep. But
-    // we are a Spfy Connect device — the dealer WebSocket and the end-of-track advance run OUTSIDE
-    // ExoPlayer and must stay responsive with the screen off, or the server-driven advance stalls
-    // until the phone is unlocked (Wi-Fi power-save was delaying the control messages). So we hold our
-    // OWN partial wake lock + a high-perf Wi-Fi lock for the whole time we're actively playing,
-    // independent of ExoPlayer's buffer state. Acquired on play, released on pause/stop.
-    private var wakeLock: android.os.PowerManager.WakeLock? = null
-    private var wifiLock: android.net.wifi.WifiManager.WifiLock? = null
-
-    /** Keep the CPU and Wi-Fi radio awake so the dealer socket + advance stay responsive with the screen off. */
-    private fun acquireControlPlaneLocks() {
-        try {
-            if (wakeLock == null) {
-                val pm = getSystemService(android.content.Context.POWER_SERVICE) as android.os.PowerManager
-                wakeLock = pm.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "snepilatch:playback")
-                    .apply { setReferenceCounted(false) }
-            }
-            if (wifiLock == null) {
-                val wm = applicationContext.getSystemService(android.content.Context.WIFI_SERVICE) as android.net.wifi.WifiManager
-                // WIFI_MODE_FULL (not HIGH_PERF): keep Wi-Fi associated so the dealer socket survives
-                // screen-off, but allow the radio to power-save between packets. HIGH_PERF disables
-                // power-save entirely, pinning the radio at full power for the whole playback session —
-                // wasteful heat/battery for a stream that buffers ahead and only gets a tiny dealer
-                // message every ~30s. The PARTIAL_WAKE_LOCK is what actually keeps the socket processing.
-                @Suppress("DEPRECATION")
-                wifiLock = wm.createWifiLock(android.net.wifi.WifiManager.WIFI_MODE_FULL, "snepilatch:wifi")
-                    .apply { setReferenceCounted(false) }
-            }
-            if (wakeLock?.isHeld != true) {
-                wakeLock?.acquire()
-                LokiLogger.i(TAG, "[KeepAwake] partial wake lock acquired")
-            }
-            if (wifiLock?.isHeld != true) {
-                wifiLock?.acquire()
-                LokiLogger.i(TAG, "[KeepAwake] wifi lock acquired")
-            }
-        } catch (e: Exception) {
-            LokiLogger.e(TAG, "[KeepAwake] failed to acquire locks", e)
-        }
-    }
-
-    /** Release the control-plane locks (on pause/stop) so we don't drain the battery when idle. */
-    private fun releaseControlPlaneLocks() {
-        try {
-            if (wifiLock?.isHeld == true) {
-                wifiLock?.release()
-                LokiLogger.i(TAG, "[KeepAwake] wifi lock released")
-            }
-            if (wakeLock?.isHeld == true) {
-                wakeLock?.release()
-                LokiLogger.i(TAG, "[KeepAwake] partial wake lock released")
-            }
-        } catch (e: Exception) {
-            LokiLogger.e(TAG, "[KeepAwake] failed to release locks", e)
-        }
-    }
+    // Keeps the CPU and Wi-Fi up for the end-of-track advance with the screen off; see ControlPlaneLocks.
+    private val controlPlaneLocks by lazy { ControlPlaneLocks(applicationContext, mainHandler) }
+    private fun syncControlPlaneLocks() = controlPlaneLocks.sync(player.playWhenReady, player.playbackState)
 
     override fun onCreate() {
         super.onCreate()
@@ -346,10 +292,9 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             .setAudioAttributes(audioAttributes, true)
             .setHandleAudioBecomingNoisy(true)
             .setLoadControl(loadControl)
-            // Let ExoPlayer manage a wake/Wi-Fi lock for its OWN network needs (buffering). Note this
-            // is scoped to the player — once a track is buffered ExoPlayer releases it and lets the
-            // radio sleep, which is why the dealer control plane needs its own lock (see
-            // acquire/releaseControlPlaneLocks). Requires the WAKE_LOCK permission.
+            // ExoPlayer holds a wake/Wi-Fi lock while it plays or buffers with play wanted. It lets go
+            // at the end of a track and while stopped between tracks, which is why the control plane
+            // has its own (see ControlPlaneLocks). Requires the WAKE_LOCK permission.
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
 
@@ -375,6 +320,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
 
             override fun onPlaybackStateChanged(playbackState: Int) {
                 updateNotification()
+                syncControlPlaneLocks()
                 if (playbackState == Player.STATE_ENDED) {
                     LokiLogger.i(TAG, "Playback ended (STATE_ENDED)")
                     onPlaybackEnded?.invoke()
@@ -386,9 +332,9 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                 // should hold the remix where it is, not drop out to the muted underlying track.
                 pauseInfiniPlay(!playWhenReady)
 
-                // Keep the control plane (dealer socket + advance) awake for the whole play session,
-                // not just while ExoPlayer is buffering. Released on pause/stop to spare the battery.
-                if (playWhenReady) acquireControlPlaneLocks() else releaseControlPlaneLocks()
+                // Keep the control plane (dealer socket + advance) awake while playing and through a
+                // track change. Released on pause, and after a grace once nothing plays.
+                syncControlPlaneLocks()
 
                 // Follow Auxio convention: open/close audio effect session on play/pause
                 currentAudioSessionId = player.audioSessionId
@@ -1617,7 +1563,6 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         stopInfiniPlay()
         unregisterNetworkCallback()
         volumeObserver?.let { PhoneVolume.unregister(this, it) }
-        releaseControlPlaneLocks()
         equalizer.release()
         if (openAudioEffectSession) {
             broadcastAudioEffectAction(AudioEffect.ACTION_CLOSE_AUDIO_EFFECT_CONTROL_SESSION)
@@ -1628,6 +1573,8 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             release()
         }
         player.release()
+        // After the player, so no teardown callback can take a lock again behind this.
+        controlPlaneLocks.release()
         deezerProxy.stop()
         // Do NOT clear SessionHolder here — the VM and MainActivity already
         // handle explicit user-close teardown. If the service is dying for

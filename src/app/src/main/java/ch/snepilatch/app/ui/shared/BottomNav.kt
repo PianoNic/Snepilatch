@@ -33,11 +33,13 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.R
 import ch.snepilatch.app.data.Screen
 import ch.snepilatch.app.ui.theme.SnepilatchBlack
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
+import ch.snepilatch.app.viewmodel.SearchViewModel
 import coil.compose.AsyncImage
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.hazeEffect
@@ -47,6 +49,7 @@ import dev.chrisbanes.haze.HazeTint
 @Composable
 fun BottomNav(screen: Screen, vm: PlaybackViewModel, hazeState: HazeState) {
     val account by vm.account.collectAsState()
+    val searchVm: SearchViewModel = viewModel()
 
     Column(
         modifier = Modifier
@@ -90,7 +93,13 @@ fun BottomNav(screen: Screen, vm: PlaybackViewModel, hazeState: HazeState) {
                         .clickable(
                             interactionSource = remember { MutableInteractionSource() },
                             indication = null
-                        ) { vm.navigateToTab(nav.s) },
+                        ) {
+                            if (selected && nav.s == Screen.SEARCH) {
+                                searchVm.requestFocus()
+                            } else {
+                                vm.navigateToTab(nav.s)
+                            }
+                        },
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {

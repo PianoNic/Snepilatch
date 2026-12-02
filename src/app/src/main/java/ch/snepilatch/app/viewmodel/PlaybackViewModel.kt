@@ -1696,7 +1696,7 @@ class PlaybackViewModel(
                         if (!warmStart(p)) coldStartPlay()
                     }
                 } else {
-                    _playback.value = _playback.value.copy(isPaused = true)
+                    _playback.value = _playback.value.copy(isPlaying = false, isPaused = true)
                     stopPositionTicker()
                     if (isStreaming.value) {
                         withContext(Dispatchers.Main) { MusicPlaybackService.instance?.syncPause() }

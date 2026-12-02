@@ -26,6 +26,11 @@ internal object TrackMatcher {
     /**
      * Among candidates with the same title and an artist in common, the one closest in length, if it is
      * close enough. Closest rather than first: a release often has the same song twice, seconds apart.
+     *
+     * Failing that, a result within [SAME_RECORDING_MS] of the file's length, by the same artist under
+     * another title or under the same title by another artist name (#1053). Only when it is the one
+     * result that close, since two cannot be told apart by length (#1161), and the first only when no
+     * result has the file's title by its artist: then the file is another cut of that song, not a translation.
      */
     fun match(title: String, artist: String, durationMs: Long, candidates: List<Candidate>): String? {
         val wantTitle = normalize(title).ifEmpty { return null }
@@ -34,20 +39,17 @@ internal object TrackMatcher {
         val same = byArtist.filter { normalize(it.title) == wantTitle }
         // No length to tell cuts apart: the one of exactly that title, not a remix of the name (#1053).
         if (durationMs <= 0) return (same.filter { fullTitle(it.title) == fullTitle(title) }.ifEmpty { same }).firstOrNull()?.id
+        val sameRecording = { c: Candidate -> c.durationMs > 0 && abs(c.durationMs - durationMs) <= SAME_RECORDING_MS }
         return same.filter { it.durationMs > 0 }
             .minByOrNull { abs(it.durationMs - durationMs) }
             ?.takeIf { abs(it.durationMs - durationMs) <= DURATION_SLACK_MS }
             ?.id
             // The catalogue may name a song in another language than the file ("항복" as "Surrender"): the
             // same artist and the same length to the second is that song.
-            ?: byArtist.filter { it.durationMs > 0 && abs(it.durationMs - durationMs) <= SAME_RECORDING_MS }
-                .minByOrNull { abs(it.durationMs - durationMs) }?.id
+            ?: byArtist.takeIf { same.isEmpty() }?.filter(sameRecording)?.singleOrNull()?.id
             // Or the artist under another name ("MARK" as "Mark Lee", "ittokan" as "一斗缶"): the same title
             // and the same length to the second is that song (#1053).
-            ?: candidates
-                .filter { normalize(it.title) == wantTitle }
-                .filter { it.durationMs > 0 && abs(it.durationMs - durationMs) <= SAME_RECORDING_MS }
-                .minByOrNull { abs(it.durationMs - durationMs) }?.id
+            ?: candidates.filter { normalize(it.title) == wantTitle }.filter(sameRecording).singleOrNull()?.id
     }
 
     /**

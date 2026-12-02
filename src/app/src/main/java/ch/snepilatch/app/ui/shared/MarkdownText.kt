@@ -30,8 +30,8 @@ import ch.snepilatch.app.ui.theme.SnepilatchWhite
  * Enough markdown for a GitHub release body, and no more.
  *
  * Release notes use headings, bullets, the occasional quote, and inline bold, italic, code and
- * links. Block markers become real layout; inline markers become styled text, and links, written
- * or bare, become tappable and open the browser. A GitHub pull or issue url reads as `#794`
+ * links. Block markers become real layout; inline markers become styled text, and https links,
+ * written or bare, become tappable and open the browser. A GitHub pull or issue url reads as `#794`
  * rather than the whole address, since that is what the generated "by @user in <url>" lines are
  * full of (#806).
  *
@@ -113,7 +113,13 @@ internal fun linkLabel(url: String): String =
     GITHUB_REFERENCE.find(url)?.let { "#${it.groupValues[1]}" }
         ?: url.removePrefix("https://").removePrefix("http://").trimEnd('/')
 
+// Release bodies are built from pull request titles, so a target is not trusted to be a web page:
+// only https opens, anything else shows its label as plain text.
 private fun AnnotatedString.Builder.link(url: String, label: String, color: Color) {
+    if (!url.startsWith("https://")) {
+        append(label)
+        return
+    }
     val styles = TextLinkStyles(style = SpanStyle(color = color, textDecoration = TextDecoration.Underline))
     withLink(LinkAnnotation.Url(url, styles)) { append(label) }
 }

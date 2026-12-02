@@ -2798,7 +2798,7 @@ class PlaybackViewModel(
         if (_playback.value.track?.uri?.startsWith(LocalFiles.URI_PREFIX) == true) return
         launchWithSession("likeSong", R.string.error_like, R.string.added_to_liked_songs) { sess ->
             Song(sess).likeSong(trackId)
-            currentTrackLiked.value = true
+            likedChanged("spotify:track:$trackId", true)
         }
     }
 
@@ -2806,11 +2806,11 @@ class PlaybackViewModel(
         if (_playback.value.track?.uri?.startsWith(LocalFiles.URI_PREFIX) == true) return
         launchWithSession("unlikeSong", R.string.error_like, R.string.removed_from_liked_songs) { sess ->
             Song(sess).unlikeSong(trackId)
-            currentTrackLiked.value = false
+            likedChanged("spotify:track:$trackId", false)
         }
     }
 
-    private fun checkLikedState(trackUri: String) {
+    internal fun checkLikedState(trackUri: String) {
         if (trackUri.startsWith(LocalFiles.URI_PREFIX)) return
         if (trackUri == lastLikeCheckUri) return
         lastLikeCheckUri = trackUri
@@ -2821,7 +2821,14 @@ class PlaybackViewModel(
         }
         launchWithSession("checkLikedState") { sess ->
             val trackId = trackUri.removePrefix("spotify:track:")
-            currentTrackLiked.value = Song(sess).isLiked(trackId)
+            val liked = Song(sess).isLiked(trackId)
+            // The track changed while asking: drop the answer, and let the track be asked about again
+            // if it comes back, since the heart never got it.
+            if (_playback.value.track?.uri == trackUri) {
+                currentTrackLiked.value = liked
+            } else if (lastLikeCheckUri == trackUri) {
+                lastLikeCheckUri = null
+            }
         }
     }
 

@@ -2,16 +2,27 @@ package ch.snepilatch.app.logic.shared
 
 import android.content.Context
 import org.json.JSONObject
+import java.net.URI
+import java.net.URISyntaxException
 
 private const val PREFS_NAME = "kotify_prefs"
 private const val COOKIES_KEY = "spotify_cookies"
+private const val WEB_PLAYER_HOST = "open.spotify.com"
 
-fun parseCookieString(cookieStr: String): Map<String, String> {
-    return cookieStr.split(";").associate { part ->
-        val (key, value) = part.trim().split("=", limit = 2)
-        key.trim() to value.trim()
-    }
+/** The fixed origin the login cookies are read for, whatever page the WebView ended on. */
+const val WEB_PLAYER_ORIGIN = "https://$WEB_PLAYER_HOST"
+
+fun isLoginFinishedUrl(url: String): Boolean = try {
+    val uri = URI(url)
+    uri.scheme == "https" && uri.host == WEB_PLAYER_HOST
+} catch (_: URISyntaxException) {
+    false
 }
+
+fun parseCookieString(cookieStr: String): Map<String, String> = cookieStr.split(";")
+    .map { it.split("=", limit = 2) }
+    .filter { it.size == 2 }
+    .associate { (key, value) -> key.trim() to value.trim() }
 
 fun saveCookies(context: Context, cookies: Map<String, String>) {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

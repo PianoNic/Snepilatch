@@ -1023,7 +1023,8 @@ class PlaybackViewModel(
             LokiLogger.i(TAG, "[QueueTap] echo for a track already started, not loading it twice")
             return
         }
-        val userPlay = pendingUserPlay
+        // A pending tap only pulls the audio here while this phone is the one playing (#1152).
+        val userPlay = pendingUserPlay && !controlsRemotePlayback()
         pendingUserPlay = false
         if (!isStreaming.value && !userPlay) {
             // A state machine pushed to this phone means the server has it playing, the way the
@@ -1608,6 +1609,9 @@ class PlaybackViewModel(
      */
     private fun jamControllerOnly(): Boolean = JamHolder.session.value?.let { it.active && !it.isListening } == true
 
+    /** Another device plays, or the jam host does: commands go to it and nothing loads on the phone. */
+    private fun controlsRemotePlayback(): Boolean = foreignDeviceActive || jamControllerOnly()
+
     fun togglePlayPause() = setPlaying(isPausedNow())
 
     /**
@@ -1648,7 +1652,7 @@ class PlaybackViewModel(
                 // Tapped before the player registered: the tap waits for it rather than doing nothing.
                 val p = player ?: SessionHolder.nextPlayer()
                 val t0 = System.currentTimeMillis()
-                if (foreignDeviceActive || jamControllerOnly()) {
+                if (controlsRemotePlayback()) {
                     // Another device holds playback, or this account is in a jam only to control the
                     // host's playback (CONTROL, all a Free account may take): act as a remote control. The local* state
                     // reports below describe THIS device, so they'd be ignored, and the cold-start path
@@ -2462,8 +2466,10 @@ class PlaybackViewModel(
             if (!OfflinePlayer.playFromDownloads(track, contextUri)) LokiLogger.w(TAG, "No downloaded copy of ${track.uri} to play offline")
             return
         }
+        // The tap only sends the command when another device plays; its echo loads nothing here (#1152).
+        val remote = controlsRemotePlayback()
         // Honor the resulting onTrackChange even if we're starting from idle (no local audio yet).
-        pendingUserPlay = true
+        pendingUserPlay = !remote
         val pc = player ?: return
         ensureService()
         coroutineScope {
@@ -2473,7 +2479,7 @@ class PlaybackViewModel(
             // On success it sets currentStreamUri so the echo's resolveAndPlay short-circuits; on
             // failure it does nothing and the echo path plays as usual. Runs as a child of this scope
             // so a rapid re-tap (which cancels userPlayJob) cancels it too.
-            if (!wholeContext && shouldInstantTap(track.uri)) {
+            if (!remote && !wholeContext && shouldInstantTap(track.uri)) {
                 launch(Dispatchers.IO) { optimisticTapPlay(track) }
             }
             try {
@@ -2491,7 +2497,11 @@ class PlaybackViewModel(
             } catch (e: CancellationException) {
                 // A second tap cancels the first one's job, and that is not a failure.
                 throw e
-            } catch (e: Exception) { isStreamLoading.value = false; LokiLogger.e(TAG, "playTrack", e) }
+            } catch (e: Exception) {
+                // No echo follows a failed command, so a left-over flag would load the next passive change.
+                pendingUserPlay = false
+                isStreamLoading.value = false; LokiLogger.e(TAG, "playTrack", e)
+            }
         }
     }
 

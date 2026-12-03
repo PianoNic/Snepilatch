@@ -112,6 +112,30 @@ class TrackMatcherTest {
     }
 
     @Test
+    fun theFilesOwnSongAtAnotherLengthRulesOutAnotherArtistName() {
+        val cover = Candidate("2", "Song A", listOf("Cover Band"), 201_000)
+        assertNull(TrackMatcher.match("Song A", "X", 200_000, listOf(Candidate("1", "Song A", listOf("X"), 230_000), cover)))
+        assertNull(TrackMatcher.match("Song A", "X", 200_000, listOf(Candidate("1", "Song A", listOf("X"), 0), cover)))
+    }
+
+    @Test
+    fun anotherLatinTitleOfThatLengthIsAnotherSong() {
+        val b = Candidate("9", "Song B", listOf("X"), 201_500)
+        val c = Candidate("14", "Song C", listOf("X"), 240_000)
+        assertNull(TrackMatcher.match("Song A", "X", 200_000, listOf(b, c)))
+    }
+
+    @Test
+    fun aSongListedTwiceIsStillOneSong() {
+        val single = Candidate("single", "Surrender", listOf("MRCH"), 207_500)
+        val album = Candidate("album", "Surrender", listOf("MRCH"), 208_200)
+        assertEquals("single", TrackMatcher.match("항복", "MRCH", 207_411, listOf(album, single)))
+        val markSingle = Candidate("single", "1999", listOf("Mark Lee"), 205_400)
+        val markAlbum = Candidate("album", "1999", listOf("Mark Lee", "NCT"), 206_000)
+        assertEquals("single", TrackMatcher.match("1999", "MARK", 205_027, listOf(markAlbum, markSingle)))
+    }
+
+    @Test
     fun aMissSaysWhatIsWrong() {
         val meeting = Candidate("4", "Meeting", listOf("ATLUS Sound Team", "ATLUS GAME MUSIC"), 45_386)
         // The file is a 207 s loop of a 45 s track: the song is there, the file is another recording of it.

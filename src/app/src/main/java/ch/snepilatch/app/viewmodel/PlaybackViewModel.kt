@@ -2467,11 +2467,11 @@ class PlaybackViewModel(
             return
         }
         // The tap only sends the command when another device plays; its echo loads nothing here (#1152).
+        val pc = player ?: return
         val remote = controlsRemotePlayback()
         // Honor the resulting onTrackChange even if we're starting from idle (no local audio yet).
         pendingUserPlay = !remote
-        val pc = player ?: return
-        ensureService()
+        if (!remote) ensureService()
         coroutineScope {
             // Instant tap-to-play (always on): self-resolve the tapped track's audio and start
             // ExoPlayer NOW, in parallel with the Connect play command, instead of waiting for the WS

@@ -5,6 +5,7 @@ import ch.snepilatch.app.logic.playback.AudioSourceResolver
 import ch.snepilatch.app.logic.playback.engine.SpfyCdnResolver
 import ch.snepilatch.app.logic.playback.engine.SpfyStream
 import ch.snepilatch.app.logic.shared.AppSettings
+import ch.snepilatch.app.logic.shared.JamHolder
 import ch.snepilatch.app.logic.shared.SessionHolder
 import io.mockk.coEvery
 import io.mockk.coVerify
@@ -16,8 +17,10 @@ import io.mockk.runs
 import io.mockk.slot
 import io.mockk.unmockkObject
 import io.mockk.verify
+import kotify.api.jam.JamSession
 import kotify.api.playerstatus.PlayerTrack
 import kotify.api.playerstatus.TrackChangeEvent
+import kotify.api.playerstatus.TrackChangeSource
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import org.junit.After
@@ -56,6 +59,7 @@ class RemoteDeviceTapTest {
     fun tearDown() {
         unmockkObject(AudioSourceResolver)
         SessionHolder.cdnResolver = null
+        JamHolder.clear()
         rig.uninstall()
     }
 
@@ -69,6 +73,32 @@ class RemoteDeviceTapTest {
         coVerify(exactly = 1) { rig.player.playTrack(tapped, null, null, null) }
         assertNothingLoadsHere()
         assertFalse("a remote tap must not show the phone loading", rig.vm.isStreamLoading.value)
+    }
+
+    @Test
+    fun tapAsJamController_sendsPlayAndLoadsNothingHere() {
+        JamHolder.session.value = JamSession(
+            sessionId = "s", joinSessionToken = "t", joinSessionUri = "u", sessionOwnerId = "host",
+            members = emptyList(), isSessionOwner = false, isListening = false, isControlling = true,
+            active = true, queueOnlyMode = false, isPaused = false, hostActiveDeviceId = null,
+            initialSessionType = null, hostDevice = null,
+        )
+
+        tap()
+        onTrackChange.captured(echo())
+
+        coVerify(exactly = 1) { rig.player.playTrack(tapped, null, null, null) }
+        assertNothingLoadsHere()
+    }
+
+    /** The guard is for taps only: a device handing playback to this phone still loads it here. */
+    @Test
+    fun handBackWhileForeignDeviceStillMarkedActive_loadsAudioHere() {
+        rig.vm.setForeignDeviceActiveForTest(true)
+
+        onTrackChange.captured(echo().copy(source = TrackChangeSource.STATE_MACHINE))
+
+        coVerify(timeout = 3_000, exactly = 1) { resolver.resolveForFileId("file-tapped", any()) }
     }
 
     @Test

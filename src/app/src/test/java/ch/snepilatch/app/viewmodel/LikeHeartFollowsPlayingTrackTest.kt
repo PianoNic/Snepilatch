@@ -15,6 +15,7 @@ import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -40,6 +41,7 @@ class LikeHeartFollowsPlayingTrackTest {
         SessionHolder.session = mockk(relaxed = true)
         mockkConstructor(Song::class)
         coEvery { anyConstructed<Song>().likeSong(any()) } just runs
+        coEvery { anyConstructed<Song>().unlikeSong(any()) } just runs
         play("spotify:track:x")
     }
 
@@ -54,27 +56,59 @@ class LikeHeartFollowsPlayingTrackTest {
         rig.vm._playback.value = rig.vm._playback.value.copy(track = TrackInfo(uri, "Song", "Artist", null))
     }
 
-    /** Likes [trackId] and returns once the request is done: the toast follows the heart write. */
-    private fun likeAndWait(trackId: String) = runBlocking {
+    /** Runs [request] and returns once it is done: the toast follows the heart write. */
+    private fun awaitRequest(request: () -> Unit) = runBlocking {
         withTimeout(2_000) {
             val toast = async(Dispatchers.Default, CoroutineStart.UNDISPATCHED) { AppMessages.flow.first() }
-            rig.vm.likeSong(trackId)
+            request()
             toast.await()
         }
     }
 
     @Test
     fun likingAnotherTrack_leavesThePlayingTracksHeartEmpty() {
-        likeAndWait("y")
+        awaitRequest { rig.vm.likeSong("y") }
 
         assertFalse(rig.vm.currentTrackLiked.value)
     }
 
     @Test
     fun likingThePlayingTrack_fillsItsHeart() {
-        likeAndWait("x")
+        awaitRequest { rig.vm.likeSong("x") }
 
         assertTrue(rig.vm.currentTrackLiked.value)
+    }
+
+    @Test
+    fun unlikingAnotherTrack_leavesThePlayingTracksHeartFilled() {
+        rig.vm.currentTrackLiked.value = true
+
+        awaitRequest { rig.vm.unlikeSong("y") }
+
+        assertTrue(rig.vm.currentTrackLiked.value)
+    }
+
+    @Test
+    fun unlikingThePlayingTrack_clearsItsHeart() {
+        rig.vm.currentTrackLiked.value = true
+
+        awaitRequest { rig.vm.unlikeSong("x") }
+
+        assertFalse(rig.vm.currentTrackLiked.value)
+    }
+
+    @Test
+    fun likeAnsweredAfterASkip_leavesTheNewTracksHeartEmpty() {
+        val likeReturns = CompletableDeferred<Unit>()
+        coEvery { anyConstructed<Song>().likeSong("x") } coAnswers { likeReturns.await() }
+
+        awaitRequest {
+            rig.vm.likeSong("x")
+            play("spotify:track:z")
+            likeReturns.complete(Unit)
+        }
+
+        assertFalse(rig.vm.currentTrackLiked.value)
     }
 
     @Test
@@ -82,18 +116,21 @@ class LikeHeartFollowsPlayingTrackTest {
         val answerForX = CompletableDeferred<Boolean>()
         coEvery { anyConstructed<Song>().isLiked("x") } coAnswers { answerForX.await() }
 
-        rig.vm.checkLikedState("spotify:track:x")
+        val staleCheck = rig.vm.checkLikedState("spotify:track:x")
         coVerify(timeout = 1_000) { anyConstructed<Song>().isLiked("x") }
         play("spotify:track:z")
         answerForX.complete(true)
-        // Give the stale answer the time to land, if it is going to.
-        Thread.sleep(200)
+        join(staleCheck)
         assertFalse(rig.vm.currentTrackLiked.value)
 
         play("spotify:track:x")
-        rig.vm.checkLikedState("spotify:track:x")
+        join(rig.vm.checkLikedState("spotify:track:x"))
 
-        coVerify(timeout = 1_000, exactly = 2) { anyConstructed<Song>().isLiked("x") }
-        assertTrue(runBlocking { withTimeout(2_000) { rig.vm.currentTrackLiked.first { it } } })
+        assertTrue(rig.vm.currentTrackLiked.value)
+    }
+
+    private fun join(job: Job?) {
+        val launched = requireNotNull(job) { "the check was not launched" }
+        runBlocking { withTimeout(2_000) { launched.join() } }
     }
 }

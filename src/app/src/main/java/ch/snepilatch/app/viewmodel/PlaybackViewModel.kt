@@ -2611,11 +2611,13 @@ class PlaybackViewModel(
     fun addAllToQueue(trackUris: List<String>) {
         if (trackUris.isEmpty()) return
         if (trackUris.all { RelayJam.redirect(RelayCommand(RelayCommand.ADD_TO_QUEUE, uri = it)) }) return
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             try {
-                player?.addToQueue(trackUris) ?: return@launch
+                val pc = player ?: return@launch
+                queueWrite { pc.addToQueue(trackUris) }
                 _errorMessage.tryEmit(UiMessage(R.string.added_to_queue))
             }
+            catch (e: CancellationException) { throw e }
             catch (e: Exception) {
                 LokiLogger.e(TAG, "addAllToQueue", e)
                 _errorMessage.tryEmit(UiMessage(R.string.error_add_queue))

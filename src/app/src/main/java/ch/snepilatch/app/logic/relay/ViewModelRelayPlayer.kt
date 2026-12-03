@@ -1,6 +1,7 @@
 package ch.snepilatch.app.logic.relay
 
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
+import ch.snepilatch.app.viewmodel.queueWrite
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.StateFlow
@@ -56,7 +57,8 @@ class ViewModelRelayPlayer(private val vm: PlaybackViewModel) : RelayHostPlayer 
         }
 
     override suspend fun playNext(uri: String, replacing: String?) {
-        ch.snepilatch.app.logic.shared.SessionHolder.player?.playNext(uri, replacing)
+        val pc = ch.snepilatch.app.logic.shared.SessionHolder.player ?: return
+        vm.queueWrite { pc.playNext(uri, replacing) }
     }
 
     private suspend fun onMain(block: () -> Unit) = withContext(Dispatchers.Main) { block() }

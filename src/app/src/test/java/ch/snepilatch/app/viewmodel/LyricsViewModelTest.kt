@@ -2,6 +2,7 @@ package ch.snepilatch.app.viewmodel
 
 import ch.snepilatch.app.data.TrackInfo
 import ch.snepilatch.app.logic.shared.SessionHolder
+import androidx.lifecycle.viewModelScope
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -13,6 +14,7 @@ import kotify.api.lyrics.LyricsData
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.cancel
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.resetMain
@@ -44,6 +46,7 @@ class LyricsViewModelTest {
     }
 
     @After fun tearDown() {
+        vm.viewModelScope.cancel()
         unmockkAll()
         SessionHolder.session = null
         Dispatchers.resetMain()
@@ -82,57 +85,100 @@ class LyricsViewModelTest {
     }
 
     /**
-     * Fakes the lyrics call per track id. Each answer waits on its own deferred and ignores
-     * cancellation, like a request that comes back after the fetch moved on.
+     * Fakes the lyrics call. [calls] lists the track ids in the order they are asked for; each call
+     * gets its own answer, which waits on a deferred and ignores cancellation, like a request that
+     * comes back after the fetch moved on.
      */
-    private fun fakeLyrics(vararg ids: String): Map<String, CompletableDeferred<LyricsData?>> {
-        val answers = ids.associateWith { CompletableDeferred<LyricsData?>() }
+    private fun fakeLyrics(vararg calls: String): List<CompletableDeferred<LyricsData?>> {
+        val answers = calls.map { CompletableDeferred<LyricsData?>() }
         mockkStatic(Dispatchers::class)
         every { Dispatchers.IO } returns dispatcher
-        SessionHolder.session = mockk(relaxed = true)
         mockkConstructor(Lyrics::class)
-        answers.forEach { (id, answer) ->
+        calls.indices.groupBy { calls[it] }.forEach { (id, indices) ->
+            val next = indices.map { answers[it] }.iterator()
             coEvery { anyConstructed<Lyrics>().getLyrics(id, any()) } coAnswers {
+                val answer = next.next()
                 withContext(NonCancellable) { answer.await() }
             }
         }
+        SessionHolder.session = mockk(relaxed = true)
         return answers
     }
 
     private fun lyricsData(provider: String) = LyricsData(syncType = "UNSYNCED", lines = emptyList(), providerName = provider)
 
     @Test fun anOlderAnswerArrivingLastDoesNotReplaceTheNewTracksLyrics() {
-        val answers = fakeLyrics("a", "b")
+        val (a, b) = fakeLyrics("a", "b")
         vm.fetch(track("a"))
         vm.fetch(track("b"))
 
-        answers.getValue("b").complete(lyricsData("b"))
-        answers.getValue("a").complete(lyricsData("a"))
+        b.complete(lyricsData("b"))
+        a.complete(lyricsData("a"))
 
         assertEquals("b", vm.lyrics.value?.providerName)
         assertFalse(vm.isLoading.value)
     }
 
     @Test fun anOlderFailureAfterTheNewTrackLoadedKeepsItsLyrics() {
-        val answers = fakeLyrics("a", "b")
+        val (a, b) = fakeLyrics("a", "b")
         vm.fetch(track("a"))
         vm.fetch(track("b"))
 
-        answers.getValue("b").complete(lyricsData("b"))
-        answers.getValue("a").completeExceptionally(IllegalStateException("provider down"))
+        b.complete(lyricsData("b"))
+        a.completeExceptionally(IllegalStateException("provider down"))
 
         assertEquals("b", vm.lyrics.value?.providerName)
         assertFalse(vm.isLoading.value)
     }
 
     @Test fun theNewTrackStaysLoadingWhileAnOlderFetchEnds() {
-        val answers = fakeLyrics("a", "b")
+        val (a, _) = fakeLyrics("a", "b")
         vm.fetch(track("a"))
         vm.fetch(track("b"))
 
-        answers.getValue("a").complete(lyricsData("a"))
+        a.complete(lyricsData("a"))
 
         assertNull(vm.lyrics.value)
         assertTrue(vm.isLoading.value)
+    }
+
+    @Test fun aSupersededRequestForTheSameTrackDoesNotWipeTheNewerOne() {
+        val (firstA, b, secondA) = fakeLyrics("a", "b", "a")
+        vm.fetch(track("a"))
+        vm.fetch(track("b"))
+        vm.fetch(track("a"))
+
+        secondA.complete(lyricsData("a"))
+        // The providers catch their errors, so a cancelled request answers null rather than throwing.
+        firstA.complete(null)
+        b.complete(lyricsData("b"))
+
+        assertEquals("a", vm.lyrics.value?.providerName)
+        assertFalse(vm.isLoading.value)
+    }
+
+    @Test fun aLocalFileWhileTheLastTrackStillLoadsEndsTheSpinner() {
+        val (a) = fakeLyrics("a")
+        vm.fetch(track("a"))
+        vm.fetch(track("a").copy(uri = "spotify:local:Artist:Album:Song:200"))
+
+        a.complete(lyricsData("a"))
+
+        assertNull(vm.lyrics.value)
+        assertFalse(vm.isLoading.value)
+    }
+
+    @Test fun aFailedFetchEndsLoadingAndTheNextOneAsksAgain() {
+        val (first, second) = fakeLyrics("a", "a")
+        vm.fetch(track("a"))
+        first.completeExceptionally(IllegalStateException("provider down"))
+
+        assertNull(vm.lyrics.value)
+        assertFalse(vm.isLoading.value)
+
+        vm.fetch(track("a"))
+        assertTrue(vm.isLoading.value)
+        second.complete(lyricsData("retry"))
+        assertEquals("retry", vm.lyrics.value?.providerName)
     }
 }

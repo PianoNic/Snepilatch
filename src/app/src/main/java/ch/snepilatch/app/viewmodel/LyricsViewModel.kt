@@ -4,9 +4,13 @@ import ch.snepilatch.app.data.TrackInfo
 import kotify.api.lyrics.Lyrics
 import kotify.api.lyrics.LyricsData
 import kotify.api.lyrics.LyricsHint
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import ch.snepilatch.app.logic.shared.SessionHolder
 import ch.snepilatch.app.logic.shared.SessionViewModel
 
 /**
@@ -25,22 +29,26 @@ class LyricsViewModel : SessionViewModel("LyricsVM") {
     val isLoading = MutableStateFlow(false)
 
     /** The track whose lyrics we last fetched, so re-entering the screen is a no-op. */
-    @Volatile private var lastTrackUri: String? = null
+    private var lastTrackUri: String? = null
     private var fetchJob: Job? = null
 
     /**
-     * Fetch lyrics for [track]. De-duplicated: a repeat call for the same track that already has
-     * lyrics, or is still fetching them, does nothing. The track's title, artist and length go along
-     * as the hint the title-matched providers need, so a free account gets synced lyrics where spfy
-     * has none (#808).
+     * Counts the fetches. A request applies its answer only while its number is still the current
+     * one; its track alone can't tell, since after A, B, A the first request for A is stale too.
+     */
+    private var fetchToken = 0
+
+    /**
+     * Fetch lyrics for [track]. Called on the main thread, which also owns [lyrics] and [isLoading].
+     * De-duplicated: a repeat call for the same track that already has lyrics, or is still fetching
+     * them, does nothing. The track's title, artist and length go along as the hint the
+     * title-matched providers need, so a free account gets synced lyrics where spfy has none (#808).
      */
     fun fetch(track: TrackInfo) {
         val trackUri = track.uri
         if (trackUri == lastTrackUri && (_lyrics.value != null || fetchJob?.isActive == true)) return
-        // The old request can still answer after it is cancelled, so every write below checks that
-        // its track is still the one asked for; clearing here keeps lyrics != null meaning "lyrics
-        // for lastTrackUri", which the check above relies on.
         lastTrackUri = trackUri
+        val token = ++fetchToken
         fetchJob?.cancel()
         _lyrics.value = null
         // A local file is not in the catalogue, so it has no lyrics to ask for (#1073).
@@ -48,17 +56,27 @@ class LyricsViewModel : SessionViewModel("LyricsVM") {
             isLoading.value = false
             return
         }
+        // Without a session the request waits for one, maybe for good, so the spinner waits too.
+        isLoading.value = SessionHolder.session != null
         fetchJob = launchWithSession("fetch") { sess ->
-            isLoading.value = true
-            try {
-                val trackId = trackUri.removePrefix("spotify:track:")
-                val data = Lyrics(sess).getLyrics(trackId, lyricsHintFor(track))
-                if (lastTrackUri == trackUri) _lyrics.value = data
-            } finally {
-                if (lastTrackUri == trackUri) isLoading.value = false
+            applyIfCurrent(token) { isLoading.value = true }
+            val data = try {
+                Lyrics(sess).getLyrics(trackUri.removePrefix("spotify:track:"), lyricsHintFor(track))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                applyIfCurrent(token) { isLoading.value = false }
+                throw e
+            }
+            applyIfCurrent(token) {
+                _lyrics.value = data
+                isLoading.value = false
             }
         }
     }
+
+    private suspend fun applyIfCurrent(token: Int, apply: () -> Unit) =
+        withContext(Dispatchers.Main) { if (token == fetchToken) apply() }
 }
 
 /**

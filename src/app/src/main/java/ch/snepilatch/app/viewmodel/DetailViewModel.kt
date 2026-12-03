@@ -20,13 +20,16 @@ import kotify.api.radio.Radio
 import kotify.api.song.Song
 import kotify.session.Session
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import ch.snepilatch.app.logic.shared.Navigator
 import ch.snepilatch.app.logic.shared.SessionViewModel
+import ch.snepilatch.app.logic.shared.launchWith
 import ch.snepilatch.app.logic.shared.spfyId
 import ch.snepilatch.app.logic.podcast.YourEpisodes
 import kotlinx.coroutines.async
@@ -74,22 +77,65 @@ class DetailViewModel : SessionViewModel("DetailVM") {
      *  page on screen under the new one's name (#876). */
     private fun openDetail(screen: Screen, op: String, offlineUri: String? = null, load: suspend (Session) -> DetailData?) {
         Navigator.navigateTo(screen)
-        loadError.value = null
         if (offlineUri != null && (!NetworkState.online.value || NetworkState.offlineMode)) {
-            _detail.value = downloadedDetail(offlineUri)
+            synchronized(openLock) {
+                supersedeOpen()
+                isLoading.value = false
+                loadError.value = null
+                _detail.value = downloadedDetail(offlineUri)
+                reload = null
+            }
             return
         }
-        reload = {
-            launchWithSessionLoading(op, isLoading, onFailure = { loadError.value = loadErrorOf(it) }) { sess ->
-                load(sess)?.let { _detail.value = it }
+        val run = { startOpen(op, load) }
+        // Stored and started in one step, so the open that runs last is also the one a retry repeats.
+        synchronized(openLock) {
+            loadError.value = null
+            reload = run
+            run()
+        }
+    }
+
+    /**
+     * Openers run on the main thread and on IO (openRadio, openAlbumForTrack), so an open is started,
+     * superseded and written to under [openLock]; only the newest open writes the page (#1184).
+     */
+    private val openLock = Any()
+    private var openGeneration = 0
+    private var openJob: Job? = null
+
+    private fun supersedeOpen(): Int {
+        openJob?.cancel()
+        return ++openGeneration
+    }
+
+    /** Runs [block] only while the open of [generation] is still the newest one. */
+    private inline fun ifCurrent(generation: Int, block: () -> Unit) = synchronized(openLock) {
+        if (openGeneration == generation) block()
+    }
+
+    // launchWith rather than launchWithSessionLoading: its loading flag would be cleared by an open
+    // that was replaced, while the newest open owns the spinner from the tap on.
+    private fun startOpen(op: String, load: suspend (Session) -> DetailData?) = synchronized(openLock) {
+        val generation = supersedeOpen()
+        isLoading.value = true
+        openJob = launchWith(
+            logTag,
+            op,
+            { SessionHolder.nextSession() },
+            onFailure = { ifCurrent(generation) { loadError.value = loadErrorOf(it) } },
+            after = { ifCurrent(generation) { isLoading.value = false } },
+        ) { sess ->
+            val loaded = load(sess)
+            ifCurrent(generation) {
+                loaded?.let { _detail.value = it }
                 loadError.value = null
             }
         }
-        reload?.invoke()
     }
 
     /** "Try again" on the error state: the same load again, without navigating a second time. */
-    fun retry() = reload?.invoke()
+    fun retry() = synchronized(openLock) { reload }?.invoke()
 
     /** What the downloads know about [uri]: its name, cover and the tracks on the phone. */
     private fun downloadedDetail(uri: String): DetailData {
@@ -336,57 +382,60 @@ class DetailViewModel : SessionViewModel("DetailVM") {
         if (_isLoadingMore.value) return
         if (current.totalCount in 0..current.tracks.size) return
         val uri = current.uri
+        val generation = synchronized(openLock) { openGeneration }
         launchWithSessionLoading("loadMoreDetail", _isLoadingMore) { sess ->
             val offset = current.tracks.size
+
+            // Applied to the page as it is when the answer lands: another page, or the same one opened
+            // afresh, may be on screen by then, or a row may have been removed (#1184).
+            fun grow(update: (DetailData) -> DetailData) = ifCurrent(generation) {
+                _detail.update { live -> if (live.uri == uri) update(live) else live }
+            }
             if (uri == "spotify:collection:tracks") {
                 val info = Playlist(sess).getPlaylist(LIKED_SONGS_PLAYLIST_ID, DETAIL_PAGE_SIZE, offset)
                 val more = info.likedSongsRows()
-                _detail.value = current.copy(
-                    tracks = current.tracks + more,
-                    totalCount = info.totalTracks,
-                    loadedOffset = offset + more.size,
-                )
+                grow { live ->
+                    live.copy(tracks = live.tracks + more, totalCount = info.totalTracks, loadedOffset = live.tracks.size + more.size)
+                }
             } else if (uri.startsWith("spotify:playlist:")) {
                 val id = uri.removePrefix("spotify:playlist:")
                 val info = playlistPage(sess, id, limit = DETAIL_PAGE_SIZE, offset = offset)
                 val more = info.tracks.map { it.toTrackInfo() }
-                val newSize = current.tracks.size + more.size
-                // Server-reported totalTracks is unreliable (PlaylistMapper
-                // returns 0 when content.totalCount is missing). Use the
-                // page-shorter-than-limit signal as the authoritative
-                // "we're at the end" indicator instead.
-                val newTotalCount = when {
-                    more.size < DETAIL_PAGE_SIZE -> newSize
-                    info.totalTracks > 0 -> info.totalTracks
-                    else -> -1
+                grow { live ->
+                    val newSize = live.tracks.size + more.size
+                    // Server-reported totalTracks is unreliable (PlaylistMapper
+                    // returns 0 when content.totalCount is missing). Use the
+                    // page-shorter-than-limit signal as the authoritative
+                    // "we're at the end" indicator instead.
+                    val newTotalCount = when {
+                        more.size < DETAIL_PAGE_SIZE -> newSize
+                        info.totalTracks > 0 -> info.totalTracks
+                        else -> -1
+                    }
+                    live.copy(tracks = live.tracks + more, totalCount = newTotalCount, loadedOffset = newSize)
                 }
-                _detail.value = current.copy(
-                    tracks = current.tracks + more,
-                    totalCount = newTotalCount,
-                    loadedOffset = newSize
-                )
             } else if (uri.startsWith("spotify:album:")) {
                 val id = uri.removePrefix("spotify:album:")
                 val info = Album(sess).getAlbum(id, limit = 50, offset = offset)
                 val more = info.tracks.map { it.toTrackInfo(info.coverArtUrl) }
-                _detail.value = current.copy(
-                    tracks = current.tracks + more,
-                    totalCount = info.totalTracks,
-                    loadedOffset = offset + more.size
-                )
+                grow { live ->
+                    live.copy(tracks = live.tracks + more, totalCount = info.totalTracks, loadedOffset = live.tracks.size + more.size)
+                }
             } else if (uri.startsWith("spotify:show:")) {
                 val id = uri.removePrefix("spotify:show:")
                 val info = Podcast(sess, id).getPodcastInfo(limit = DETAIL_PAGE_SIZE, offset = offset)
                 val more = info?.episodes?.map { it.toTrackInfo(current.name) } ?: emptyList()
-                val newSize = current.tracks.size + more.size
-                // A short page means we've hit the end; otherwise keep the server-reported total.
-                val newTotalCount = if (more.size < DETAIL_PAGE_SIZE) newSize else (info?.totalEpisodes ?: newSize)
-                _detail.value = current.copy(
-                    tracks = current.tracks + more,
-                    episodes = current.episodes + info?.episodes?.map { it.toShowEpisode() }.orEmpty(),
-                    totalCount = newTotalCount,
-                    loadedOffset = newSize
-                )
+                grow { live ->
+                    val newSize = live.tracks.size + more.size
+                    // A short page means we've hit the end; otherwise keep the server-reported total.
+                    val newTotalCount = if (more.size < DETAIL_PAGE_SIZE) newSize else (info?.totalEpisodes ?: newSize)
+                    live.copy(
+                        tracks = live.tracks + more,
+                        episodes = live.episodes + info?.episodes?.map { it.toShowEpisode() }.orEmpty(),
+                        totalCount = newTotalCount,
+                        loadedOffset = newSize
+                    )
+                }
             }
         }
     }

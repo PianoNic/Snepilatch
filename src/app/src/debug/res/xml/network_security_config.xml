@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<network-security-config>
+    <!-- Replaces main/res/xml/network_security_config.xml in debug builds. 10.0.2.2 is the
+         emulator's address for the host machine, so a Loki or relay server on the host works
+         over plain HTTP. On a phone it is an ordinary LAN address, so release builds leave it out. -->
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="true">localhost</domain>
+        <domain includeSubdomains="true">127.0.0.1</domain>
+        <domain includeSubdomains="true">10.0.2.2</domain>
+    </domain-config>
+</network-security-config>

@@ -10,9 +10,11 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
-import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.Executors
-import java.util.concurrent.atomic.AtomicInteger
+import java.security.SecureRandom
+import java.util.concurrent.RejectedExecutionException
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /**
  * Local loopback HTTP proxy that lets ExoPlayer stream Blowfish-encrypted Deezer
@@ -28,18 +30,28 @@ import java.util.concurrent.atomic.AtomicInteger
  * straight to a block index and HTTP Range requests (seeking) work: we align the
  * upstream fetch to the enclosing 2048-byte block and skip the remainder.
  */
-class DeezerDecryptProxy {
+class DeezerDecryptProxy(private val requestTimeoutMs: Int = 5_000) {
 
     companion object {
+        // Access-ordered, so the playing track stays while pre-resolves of the next one come and go.
+        const val MAX_STREAMS = 16
+
         private const val TAG = "DeezerProxy"
         private const val BLOCK = DeezerBlockCipher.BLOCK
+        private const val MAX_HEAD_BYTES = 8 * 1024
+
+        // The current and the pre-resolved next track hold one or two connections each, and a
+        // seek opens a new one before the old one has closed.
+        private const val MAX_WORKERS = 8
     }
 
     private class Entry(val url: String, val key: ByteArray, val headers: Map<String, String>)
 
-    private val registry = ConcurrentHashMap<String, Entry>()
-    private val ids = AtomicInteger(0)
-    private val pool = Executors.newCachedThreadPool { r ->
+    private val registry = object : LinkedHashMap<String, Entry>(MAX_STREAMS, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Entry>) = size > MAX_STREAMS
+    }
+    private val random = SecureRandom()
+    private val pool = ThreadPoolExecutor(0, MAX_WORKERS, 30, TimeUnit.SECONDS, SynchronousQueue()) { r ->
         Thread(r, "deezer-proxy").apply { isDaemon = true }
     }
 
@@ -54,17 +66,21 @@ class DeezerDecryptProxy {
         val s = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
         server = s
         port = s.localPort
-        pool.execute {
+        Thread({
             while (!s.isClosed) {
                 val client = try { s.accept() } catch (_: Exception) { break }
-                pool.execute { handle(client) }
+                try {
+                    pool.execute { handle(client) }
+                } catch (_: RejectedExecutionException) {
+                    client.close()
+                }
             }
-        }
+        }, "deezer-proxy-accept").apply { isDaemon = true }.start()
         LokiLogger.i(TAG, "started on 127.0.0.1:$port")
     }
 
     fun stop() {
-        registry.clear()
+        synchronized(registry) { registry.clear() }
         try { server?.close() } catch (_: Exception) {}
         server = null
     }
@@ -75,16 +91,17 @@ class DeezerDecryptProxy {
      */
     fun register(url: String, keyHex: String, headers: Map<String, String>): String {
         if (server == null) start()
-        val id = ids.incrementAndGet().toString()
-        registry[id] = Entry(url, DeezerBlockCipher.hexToBytes(keyHex), headers)
+        val id = ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
+        synchronized(registry) { registry[id] = Entry(url, DeezerBlockCipher.hexToBytes(keyHex), headers) }
         return "http://127.0.0.1:$port/$id"
     }
 
     private fun handle(client: Socket) {
         client.use { sock ->
             try {
+                sock.soTimeout = requestTimeoutMs
                 val (path, rangeStart) = readRequest(BufferedInputStream(sock.getInputStream())) ?: return
-                val entry = registry[path.trimStart('/')]
+                val entry = synchronized(registry) { registry[path.trimStart('/')] }
                 if (entry == null) {
                     writeStatus(sock.getOutputStream(), 404, "Not Found")
                 } else {
@@ -96,12 +113,14 @@ class DeezerDecryptProxy {
         }
     }
 
-    /** Parse the request line + optional Range header. Returns (path, rangeStart). */
+    /** Parse the request line + optional Range header. Returns (path, rangeStart), or null past [MAX_HEAD_BYTES]. */
     private fun readRequest(input: InputStream): Pair<String, Long>? {
         val lines = mutableListOf<String>()
         val sb = StringBuilder()
+        var read = 0
         var b = input.read()
         while (b != -1) {
+            if (++read > MAX_HEAD_BYTES) return null
             if (b == '\n'.code) {
                 val line = sb.toString().trim()
                 sb.setLength(0)

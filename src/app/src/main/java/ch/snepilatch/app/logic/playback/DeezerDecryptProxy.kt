@@ -3,12 +3,14 @@ package ch.snepilatch.app.logic.playback
 import ch.snepilatch.app.logic.shared.LokiLogger
 import java.io.BufferedInputStream
 import java.io.BufferedOutputStream
+import java.io.IOException
 import java.io.InputStream
 import java.io.OutputStream
 import java.net.HttpURLConnection
 import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.Socket
+import java.net.SocketTimeoutException
 import java.net.URL
 import java.security.SecureRandom
 import java.util.concurrent.RejectedExecutionException
@@ -33,16 +35,22 @@ import java.util.concurrent.TimeUnit
 class DeezerDecryptProxy(private val requestTimeoutMs: Int = 5_000) {
 
     companion object {
-        // Access-ordered, so the playing track stays while pre-resolves of the next one come and go.
+        // Access-ordered: each seek re-requests the playing track's id and moves it ahead of the
+        // pre-resolves of the next track.
         const val MAX_STREAMS = 16
+
+        // The playing track holds one or two connections and a seek opens a new one before the old
+        // one has closed. The pre-resolved next track holds none until it plays.
+        const val MAX_WORKERS = 8
+
+        private const val LOOPBACK = "http://127.0.0.1:"
 
         private const val TAG = "DeezerProxy"
         private const val BLOCK = DeezerBlockCipher.BLOCK
         private const val MAX_HEAD_BYTES = 8 * 1024
 
-        // The current and the pre-resolved next track hold one or two connections each, and a
-        // seek opens a new one before the old one has closed.
-        private const val MAX_WORKERS = 8
+        /** A proxy url's path is the key to its stream, so logs get the url without it. */
+        fun loggable(url: String) = if (url.startsWith(LOOPBACK)) url.substringBeforeLast('/') else url
     }
 
     private class Entry(val url: String, val key: ByteArray, val headers: Map<String, String>)
@@ -55,31 +63,32 @@ class DeezerDecryptProxy(private val requestTimeoutMs: Int = 5_000) {
         Thread(r, "deezer-proxy").apply { isDaemon = true }
     }
 
-    @Volatile
+    private val lock = Any()
     private var server: ServerSocket? = null
+    private var stopped = false
 
-    @Volatile
-    private var port = 0
-
-    fun start() {
-        if (server != null) return
+    /** Returns the listening port, or 0 once [stop] has run: a destroyed service must not reopen the socket. */
+    private fun ensureStarted(): Int = synchronized(lock) {
+        if (stopped) return 0
+        server?.let { return it.localPort }
         val s = ServerSocket(0, 50, InetAddress.getByName("127.0.0.1"))
-        server = s
-        port = s.localPort
         Thread({
             while (!s.isClosed) {
                 val client = try { s.accept() } catch (_: Exception) { break }
                 try {
                     pool.execute { handle(client) }
                 } catch (_: RejectedExecutionException) {
-                    client.close()
+                    try { client.close() } catch (_: IOException) {}
                 }
             }
         }, "deezer-proxy-accept").apply { isDaemon = true }.start()
-        LokiLogger.i(TAG, "started on 127.0.0.1:$port")
+        server = s
+        LokiLogger.i(TAG, "started on 127.0.0.1:${s.localPort}")
+        s.localPort
     }
 
-    fun stop() {
+    fun stop() = synchronized(lock) {
+        stopped = true
         synchronized(registry) { registry.clear() }
         try { server?.close() } catch (_: Exception) {}
         server = null
@@ -90,17 +99,16 @@ class DeezerDecryptProxy(private val requestTimeoutMs: Int = 5_000) {
      * play. [keyHex] is the per-track Blowfish key from the relay's track info.
      */
     fun register(url: String, keyHex: String, headers: Map<String, String>): String {
-        if (server == null) start()
+        val port = ensureStarted()
         val id = ByteArray(16).also(random::nextBytes).joinToString("") { "%02x".format(it) }
         synchronized(registry) { registry[id] = Entry(url, DeezerBlockCipher.hexToBytes(keyHex), headers) }
-        return "http://127.0.0.1:$port/$id"
+        return "$LOOPBACK$port/$id"
     }
 
     private fun handle(client: Socket) {
         client.use { sock ->
             try {
-                sock.soTimeout = requestTimeoutMs
-                val (path, rangeStart) = readRequest(BufferedInputStream(sock.getInputStream())) ?: return
+                val (path, rangeStart) = readRequest(sock) ?: return
                 val entry = synchronized(registry) { registry[path.trimStart('/')] }
                 if (entry == null) {
                     writeStatus(sock.getOutputStream(), 404, "Not Found")
@@ -113,12 +121,18 @@ class DeezerDecryptProxy(private val requestTimeoutMs: Int = 5_000) {
         }
     }
 
-    /** Parse the request line + optional Range header. Returns (path, rangeStart), or null past [MAX_HEAD_BYTES]. */
-    private fun readRequest(input: InputStream): Pair<String, Long>? {
+    /**
+     * Parse the request line + optional Range header. Returns (path, rangeStart), or null when the
+     * head passes [MAX_HEAD_BYTES]. Throws [SocketTimeoutException] when the head takes longer than
+     * [requestTimeoutMs] in total.
+     */
+    private fun readRequest(sock: Socket): Pair<String, Long>? {
+        val input = BufferedInputStream(sock.getInputStream())
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(requestTimeoutMs.toLong())
         val lines = mutableListOf<String>()
         val sb = StringBuilder()
         var read = 0
-        var b = input.read()
+        var b = nextHeadByte(sock, input, deadline)
         while (b != -1) {
             if (++read > MAX_HEAD_BYTES) return null
             if (b == '\n'.code) {
@@ -129,12 +143,22 @@ class DeezerDecryptProxy(private val requestTimeoutMs: Int = 5_000) {
             } else if (b != '\r'.code) {
                 sb.append(b.toChar())
             }
-            b = input.read()
+            b = nextHeadByte(sock, input, deadline)
         }
         val path = lines.firstOrNull()?.split(" ")?.getOrNull(1) ?: return null
         val rangeStart = lines.firstOrNull { it.startsWith("Range:", ignoreCase = true) }
             ?.substringAfter("=", "")?.substringBefore("-")?.trim()?.toLongOrNull() ?: 0L
         return path to rangeStart
+    }
+
+    /** Reads one byte, waiting no longer than what is left until [deadline] (a [System.nanoTime] value). */
+    private fun nextHeadByte(sock: Socket, input: InputStream, deadline: Long): Int {
+        if (input.available() == 0) {
+            val left = TimeUnit.NANOSECONDS.toMillis(deadline - System.nanoTime())
+            if (left <= 0) throw SocketTimeoutException("request head not complete in time")
+            sock.soTimeout = left.toInt()
+        }
+        return input.read()
     }
 
     private fun stream(entry: Entry, rangeStart: Long, rawOut: OutputStream) {

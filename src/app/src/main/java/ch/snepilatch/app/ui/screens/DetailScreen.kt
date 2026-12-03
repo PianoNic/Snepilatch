@@ -264,7 +264,10 @@ fun DetailScreen(vm: PlaybackViewModel) {
 
         // Action buttons row
         item {
-            val playback by vm.playback.collectAsState()
+            val currentUri by vm.currentTrackUri.collectAsState()
+            val playing by vm.isPlayingFlow.collectAsState()
+            val shuffling by vm.isShufflingFlow.collectAsState()
+            val shuffleMode by vm.shuffleModeFlow.collectAsState()
             // Collect unconditionally: this collectAsState() was on the RHS of && and skipped when the
             // track was null/paused, making a @Composable call conditional.
             val playingContext by vm.playingContext.collectAsState()
@@ -276,11 +279,10 @@ fun DetailScreen(vm: PlaybackViewModel) {
             val playingThisContext = when {
                 // A local file has the phone; the server's session is not what plays (#1070).
                 localPlaying -> false
-                offline -> playback.track != null && playingContext?.uri == detail.uri
+                offline -> currentUri != null && playingContext?.uri == detail.uri
                 else -> playerState.playbackOf(detail.uri) != ContextPlayback.NOT_ACTIVE
             }
-            val isPlayingThis = playingThisContext && playback.isPlaying
-            val shuffling = playback.isShuffling
+            val isPlayingThis = playingThisContext && playing
             val canToggleShuffle by vm.canToggleShuffleFlow.collectAsState()
             val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -420,7 +422,7 @@ fun DetailScreen(vm: PlaybackViewModel) {
                 if (detail.tracks.any { it.isPlayable }) {
                     IconButton(onClick = { vm.toggleShuffle() }, enabled = canToggleShuffle) {
                         Icon(
-                            if (playback.shuffleMode == "smart") {
+                            if (shuffleMode == "smart") {
                                 ImageVector.vectorResource(R.drawable.ic_shuffle_smart)
                             } else {
                                 Icons.Rounded.Shuffle
@@ -715,8 +717,9 @@ private fun ArtistTrackRow(
     playcount: String? = null
 ) {
     val detailVm: DetailViewModel = viewModel()
-    val playback by vm.playback.collectAsState()
-    val isPlaying = playback.track?.uri == track.uri && playback.isPlaying
+    val currentUri by vm.currentTrackUri.collectAsState()
+    val playing by vm.isPlayingFlow.collectAsState()
+    val isPlaying = currentUri == track.uri && playing
     val theme by ThemeController.themeColors.collectAsState()
     val accent = theme.primary
 
@@ -785,8 +788,9 @@ private fun AlbumTrackRow(
     trackIndex: Int? = null
 ) {
     val detailVm: DetailViewModel = viewModel()
-    val playback by vm.playback.collectAsState()
-    val isPlaying = playback.track?.uri == track.uri && playback.isPlaying
+    val currentUri by vm.currentTrackUri.collectAsState()
+    val playing by vm.isPlayingFlow.collectAsState()
+    val isPlaying = currentUri == track.uri && playing
     val theme by ThemeController.themeColors.collectAsState()
     val accent = theme.primary
 

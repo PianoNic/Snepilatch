@@ -86,8 +86,13 @@ class RelayClient(
         _state.value = State.Idle
     }
 
-    /** False when the socket is not open; nothing is queued for later. */
-    fun send(message: JsonObject): Boolean = socket?.send(message.toString()) == true
+    /**
+     * False when the socket is not open; nothing is queued for later. Until the welcome arrives only
+     * the hello may go out: OkHttp would write an earlier frame ahead of it, and the relay closes a
+     * socket whose first frame is not a hello.
+     */
+    fun send(message: JsonObject): Boolean =
+        _state.value is State.Connected && socket?.send(message.toString()) == true
 
     /** Sends [message] with a request id and waits for its answer, null when it never comes. */
     suspend fun request(message: JsonObject, timeoutMs: Long = REQUEST_TIMEOUT_MS): RelayEvent? {
@@ -206,7 +211,9 @@ class RelayClient(
         private const val BASE_RETRY_MS = 1_000L
         private const val MAX_RETRY_MS = 30_000L
         private const val MAX_BACKOFF_STEPS = 5
-        private val REFUSALS = setOf("UNAUTHORIZED", "UNSUPPORTED_PROTOCOL", "INVALID_MESSAGE", "HELLO_REQUIRED")
+
+        // HELLO_REQUIRED is left out: it answers a frame other than the hello, so the next hello can still succeed.
+        private val REFUSALS = setOf("UNAUTHORIZED", "UNSUPPORTED_PROTOCOL", "INVALID_MESSAGE")
 
         private fun defaultHttp() = OkHttpClient.Builder()
             .pingInterval(20, TimeUnit.SECONDS)

@@ -21,7 +21,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.CompositingStrategy
-import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.drawWithCache
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.layout.onSizeChanged
@@ -1011,7 +1012,7 @@ private fun PlayerControls(
         if (isEpisode) {
             SkipSecondsButton(vm, -SKIP_SECONDS_MS, sideBtn, buttonBg, sideIcon, enabled = jamControls)
         } else {
-            ShuffleButton(vm, sideBtn, buttonBg, animatedPrimary, sideIcon)
+            ShuffleButton(vm, sideBtn, buttonBg, animatedPrimary, sideIcon, turning = isPlaying && !isPaused)
         }
         TonalIconBtn({ onSkip(1) }, skipBtn, buttonBg, enabled = jamControls) {
             Icon(Icons.Rounded.SkipPrevious, stringResource(R.string.previous), modifier = Modifier.size(skipIcon))
@@ -1050,7 +1051,7 @@ private fun PlayerControls(
 }
 
 @Composable
-private fun ShuffleButton(vm: PlaybackViewModel, size: Dp, buttonBg: Color, accent: Color, iconSize: Dp) {
+private fun ShuffleButton(vm: PlaybackViewModel, size: Dp, buttonBg: Color, accent: Color, iconSize: Dp, turning: Boolean) {
     val isShuffling by vm.isShufflingFlow.collectAsState()
     val shuffleMode by vm.shuffleModeFlow.collectAsState()
     val canToggleShuffle by vm.canToggleShuffleFlow.collectAsState()
@@ -1059,7 +1060,7 @@ private fun ShuffleButton(vm: PlaybackViewModel, size: Dp, buttonBg: Color, acce
     TonalIconToggle(
         isShuffling,
         { vm.toggleShuffle() },
-        Modifier.size(size).then(if (smart) smartShuffleRim(buttonBg) else Modifier),
+        Modifier.size(size).then(if (smart) smartShuffleRim(buttonBg, turning) else Modifier),
         if (smart) Color.Transparent else buttonBg,
         if (smart) Color.Transparent else lit,
         enabled = canToggleShuffle,
@@ -1077,36 +1078,48 @@ private val RIM_COLORS = listOf(
 )
 private const val RIM_DEGREES_PER_SECOND = 45f
 
+/** One step of the rim: about every second frame at 120 Hz, the rate it turned at before (#1087). */
+private const val RIM_TICK_MS = 16L
+
 /**
  * Smart shuffle's button: [base] with a ring of colour turning slowly along its edge. The time is read
- * while drawing, on every second frame, so nothing composes per frame (#856).
+ * while drawing, so nothing composes per frame (#856). It turns only while [turning]: a still rim
+ * requests no frames, so a paused player can go idle.
  */
 @Composable
-private fun smartShuffleRim(base: Color): Modifier {
+private fun smartShuffleRim(base: Color, turning: Boolean): Modifier {
     val seconds = remember { mutableFloatStateOf(0f) }
-    LaunchedEffect(Unit) {
-        val start = withFrameNanos { it }
+    LaunchedEffect(turning) {
+        if (!turning) return@LaunchedEffect
+        var last = withFrameNanos { it }
         while (true) {
-            withFrameNanos { }
-            seconds.floatValue = withFrameNanos { (it - start) / 1_000_000_000f }
+            // Wait between steps instead of skipping a frame: a skipped withFrameNanos still asks for
+            // that frame, which held the screen at the panel's full rate (see rememberSmoothPositionMs).
+            delay(RIM_TICK_MS)
+            val frame = withFrameNanos { it }
+            // Only the time spent turning counts, so a resume carries on from the angle it stopped at.
+            seconds.floatValue = (seconds.floatValue + (frame - last) / 1_000_000_000f) % (360f / RIM_DEGREES_PER_SECOND)
+            last = frame
         }
     }
     return Modifier
         .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
         .clip(CircleShape)
-        .drawBehind {
-            rotate(seconds.floatValue * RIM_DEGREES_PER_SECOND % 360f) { drawCircle(Brush.sweepGradient(RIM_COLORS)) }
-            // Only the edge keeps its colour; the middle goes back to the button.
-            drawRect(
-                Brush.radialGradient(
-                    0.35f to Color.Black,
-                    0.97f to Color.Transparent,
-                    center = center,
-                    radius = size.width * 0.5f,
-                ),
-                blendMode = BlendMode.DstOut,
+        .drawWithCache {
+            // Built once per size, not on every step of the turn.
+            val colours = Brush.sweepGradient(RIM_COLORS)
+            val edgeOnly = Brush.radialGradient(
+                0.35f to Color.Black,
+                0.97f to Color.Transparent,
+                center = Offset(size.width / 2f, size.height / 2f),
+                radius = size.width * 0.5f,
             )
-            drawRect(base, blendMode = BlendMode.DstOver)
+            onDrawBehind {
+                rotate(seconds.floatValue * RIM_DEGREES_PER_SECOND) { drawCircle(colours) }
+                // Only the edge keeps its colour; the middle goes back to the button.
+                drawRect(edgeOnly, blendMode = BlendMode.DstOut)
+                drawRect(base, blendMode = BlendMode.DstOver)
+            }
         }
 }
 

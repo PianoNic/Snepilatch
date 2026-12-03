@@ -85,6 +85,7 @@ import ch.snepilatch.app.logic.shared.Navigator
 import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.logic.shared.launchWith
 import ch.snepilatch.app.logic.shared.JamHolder
+import ch.snepilatch.app.logic.shared.WebLoginStore
 
 @Suppress("TooManyFunctions") // central view-model; split-by-feature is tracked separately
 class PlaybackViewModel(
@@ -1176,9 +1177,10 @@ class PlaybackViewModel(
     /**
      * A finished login always builds its own session (#847): adding a second account while the
      * first one is still live would otherwise adopt the running one and sign the same user in again.
+     * The WebView's copy of the cookies goes once they are handed over here.
      */
     fun onLoginComplete(cookies: Map<String, String>) {
-        needsLogin.value = false; initError.value = null
+        needsLogin.value = false; initError.value = null; WebLoginStore.clear()
         viewModelScope.launch { shutDownSession(); initialize(cookies) }
     }
 

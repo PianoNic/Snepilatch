@@ -7,6 +7,7 @@ import ch.snepilatch.app.logic.shared.AccountStore
 import ch.snepilatch.app.logic.shared.SavedAccount
 import ch.snepilatch.app.logic.shared.SessionHolder
 import ch.snepilatch.app.logic.shared.SessionResume
+import ch.snepilatch.app.logic.shared.WebLoginStore
 import ch.snepilatch.app.logic.shared.clearCookies
 import ch.snepilatch.app.logic.shared.saveCookies
 import kotlinx.coroutines.Job
@@ -41,6 +42,7 @@ fun PlaybackViewModel.addAccount() = showLogin()
  * means; the last one out lands on the login.
  */
 fun PlaybackViewModel.logout(context: Context): Job? {
+    WebLoginStore.clear()
     val username = SessionHolder.username
     val next = AccountStore.accounts.value.firstOrNull { it.username != username }
     AccountStore.forget(username)

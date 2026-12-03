@@ -4,6 +4,7 @@ import ch.snepilatch.app.data.PlaybackUiState
 import ch.snepilatch.app.data.TrackInfo
 import ch.snepilatch.app.logic.playback.MusicPlaybackService
 import ch.snepilatch.app.logic.shared.SessionHolder
+import ch.snepilatch.app.logic.shared.WebLoginStore
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.mockkObject
@@ -38,7 +39,14 @@ class PlaybackTestRig {
     lateinit var player: PlayerConnect
         private set
 
+    /** How often the login WebView's store was wiped; the real wipe needs android.webkit. */
+    var webLoginClears = 0
+        private set
+    private val realWebLoginClear = WebLoginStore.clear
+
     fun install() {
+        webLoginClears = 0
+        WebLoginStore.clear = { webLoginClears++ }
         Dispatchers.setMain(testDispatcher)
         service = mockk(relaxed = true)
         mockkObject(MusicPlaybackService.Companion)
@@ -49,6 +57,7 @@ class PlaybackTestRig {
     }
 
     fun uninstall() {
+        WebLoginStore.clear = realWebLoginClear
         unmockkObject(MusicPlaybackService.Companion)
         SessionHolder.player = null
         Dispatchers.resetMain()

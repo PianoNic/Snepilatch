@@ -165,6 +165,11 @@ object OfflinePlayer {
         _state.update { it?.copy(isPlaying = !s.isPlaying) }
     }
 
+    /** ExoPlayer paused itself (focus gone for good, output unplugged); only the state is left to follow. */
+    fun pausedByPlayer() {
+        _state.update { it?.copy(isPlaying = false) }
+    }
+
     suspend fun seekTo(positionMs: Long) {
         if (_state.value == null) return
         withContext(Dispatchers.Main) { service()?.syncSeek(positionMs) }

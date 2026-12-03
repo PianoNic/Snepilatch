@@ -144,6 +144,18 @@ class OfflineShortOutageTest {
         assertEquals(emptyList<String>(), hooks.playCommands)
     }
 
+    /** No service, as after the system stopped it: a resume has nothing to play on and must not show playing. */
+    @Test
+    fun resumeWithoutAService_staysPaused() {
+        controller.takeOver()
+        runBlocking { OfflinePlayer.togglePlayPause() }
+        assertEquals(false, OfflinePlayer.state.value?.isPlaying)
+
+        runBlocking { OfflinePlayer.togglePlayPause() }
+
+        assertEquals(false, OfflinePlayer.state.value?.isPlaying)
+    }
+
     @Test
     fun pausedDuringTheOutage_isReportedPaused() {
         controller.takeOver()

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
+import ch.snepilatch.app.logic.playback.AutoPlayRequest
 import ch.snepilatch.app.logic.playback.MediaButtonReceiver
 import ch.snepilatch.app.logic.playback.MusicPlaybackService
 import ch.snepilatch.app.logic.shared.AccountStore
@@ -63,6 +64,9 @@ class MainActivity : ComponentActivity() {
     companion object {
         // Process-scoped so the update check fires once per app start, not per Activity recreation.
         private val updateChecked = AtomicBoolean(false)
+
+        // Process-scoped too: a press read from the intent must outlive a rotation before the session is up.
+        private val autoPlay = AutoPlayRequest()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -80,6 +84,15 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(DownloadNotifier.EXTRA_OPEN_DOWNLOADS)
             pendingOpenDownloads.value = true
         }
+        if (intent.getBooleanExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY, false)) {
+            intent.removeExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY)
+            autoPlay.offer()
+        }
+    }
+
+    /** Plays, or does nothing when something already plays; a press must never pause (#1024). */
+    private fun playIfAsked(initialized: Boolean) {
+        if (autoPlay.take(initialized)) vm.resumePlayback()
     }
 
     override fun onPause() {
@@ -210,13 +223,16 @@ class MainActivity : ComponentActivity() {
                 if (initialized) {
                     MusicPlaybackService.serviceReady.first { it }
                     vm.wireServiceControls()
-                    if (intent.getBooleanExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY, false)) {
-                        intent.removeExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY)
-                        if (!vm.playback.value.isPlaying) {
-                            vm.togglePlayPause()
-                        }
-                    }
+                    playIfAsked(initialized)
                 }
+            }
+
+            // A press while the app is open but its service has stopped. Not keyed on `initialized`, so
+            // before the session is up this leaves the request to the effect above. It does not wait for
+            // serviceReady: nothing would start the service, and the resume starts it and rewires it.
+            val autoPlayPending by autoPlay.pending.collectAsState()
+            LaunchedEffect(autoPlayPending) {
+                if (autoPlayPending) playIfAsked(initialized)
             }
 
             // Handle deep links reactively (works for both initial launch and onNewIntent)

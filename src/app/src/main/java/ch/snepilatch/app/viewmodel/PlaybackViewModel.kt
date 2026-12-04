@@ -225,6 +225,9 @@ class PlaybackViewModel(
 
     private var coldStartPending = false
 
+    /** Which cold start owns the flags; see [coldStart]. */
+    internal val coldStartGen = java.util.concurrent.atomic.AtomicInteger()
+
     // A hand-back from another device is loading; onReady then skips the Connect resume (#787).
     @Volatile private var handBackPending = false
 
@@ -1727,7 +1730,7 @@ class PlaybackViewModel(
                         // restore_paused=true, load ExoPlayer paused, and only then
                         // start Spfy+ExoPlayer in sync via the onReady callback.
                         preload.join()
-                        if (!warmStart(p)) coldStartPlay()
+                        if (!warmStart(p)) coldStart()
                     }
                 } else {
                     _playback.value = _playback.value.copy(isPlaying = false, isPaused = true)
@@ -1772,7 +1775,7 @@ class PlaybackViewModel(
         r.onResolved = { info -> player?.reportStreamResolved(info) }
     }
 
-    private suspend fun coldStartPlay() {
+    internal suspend fun coldStartPlay() {
         val p = player ?: return
         if (cdnResolver == null) {
             LokiLogger.w(TAG, "[ColdStart] CdnResolver not initialized, falling back to resume")
@@ -1805,8 +1808,7 @@ class PlaybackViewModel(
         val transferred = try {
             p.transferPlaybackHere(restorePaused = true)
         } catch (e: CancellationException) {
-            resetColdStart()
-            throw e
+            throw e // coldStart() clears the flags, only when this is still the newest cold start
         } catch (e: Exception) {
             LokiLogger.e(TAG, "[ColdStart] transferPlaybackHere failed", e)
             false
@@ -1826,6 +1828,7 @@ class PlaybackViewModel(
             try {
                 resumeLoader.loadEpisodeAt(episode, savedPositionAtEntry, "ColdStart")
             } catch (e: Exception) {
+                currentCoroutineContext().ensureActive() // a cancel is not a failed load (#1167)
                 LokiLogger.e(TAG, "[ColdStart] episode load failed, falling back to resume", e)
                 resetColdStart()
                 currentStreamUri = null
@@ -1862,6 +1865,7 @@ class PlaybackViewModel(
         try {
             resumeAt(fileId, track, savedPositionAtEntry, "ColdStart")
         } catch (e: Exception) {
+            currentCoroutineContext().ensureActive()
             LokiLogger.e(TAG, "[ColdStart] CDN/playDrmUrl failed, falling back to resume", e)
             resetColdStart()
             currentStreamUri = null
@@ -1988,7 +1992,7 @@ class PlaybackViewModel(
     }
 
     /** Reset the transient cold-start handoff flags. Variant fields (file id, stream state) stay inline. */
-    private fun resetColdStart() {
+    internal fun resetColdStart() {
         coldStartPending = false
         coldStartFileId = null
         suppressRemotePause = false
@@ -2261,12 +2265,16 @@ class PlaybackViewModel(
         val pos = _playback.value.positionMs
         applyOptimisticSkip(prevTrackPreview.value)
         skippedBack.value = true
-        commandJob?.cancel()
+        val previousCommand = commandJob
+        previousCommand?.cancel()
         lastCommandTs = System.currentTimeMillis()
         lastCommandName = "skipPrevious"
         LokiLogger.i(TAG, "[Timing] CMD skipPrevious sent")
         commandJob = viewModelScope.launch(Dispatchers.IO) {
             try {
+                // As skipNext: let a cancelled cold start unwind before this command runs (#1167).
+                withContext(NonCancellable) { previousCommand?.join() }
+                ensureActive()
                 val p = player ?: return@launch
                 val t0 = System.currentTimeMillis()
                 if (foreignDeviceActive) {
@@ -3888,7 +3896,7 @@ class PlaybackViewModel(
                 // A plain transfer would make this phone active with nothing loaded in ExoPlayer.
                 // The cold start claims the device and loads the track, as the play button does.
                 showDevices.value = false
-                coldStartPlay()
+                coldStart()
                 return@launchWithPlayer
             }
             val confirmed = try {

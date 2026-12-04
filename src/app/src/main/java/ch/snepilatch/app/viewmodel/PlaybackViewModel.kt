@@ -18,6 +18,7 @@ import ch.snepilatch.app.logic.playback.ResumeLoader
 import ch.snepilatch.app.logic.playback.planQueueMove
 import ch.snepilatch.app.logic.relay.RelayCommand
 import ch.snepilatch.app.logic.relay.RelayJam
+import ch.snepilatch.app.logic.shared.LogRedact
 import ch.snepilatch.app.logic.shared.LokiLogger
 import ch.snepilatch.app.logic.shared.detectActiveAudioOutput
 import ch.snepilatch.app.logic.playback.RecentPlays
@@ -606,7 +607,7 @@ class PlaybackViewModel(
         val pubProfile = profile.await()
         val displayName = pubProfile.displayName.ifEmpty { username }
         val imageUrl = pubProfile.imageUrl
-        LokiLogger.i(TAG, "Profile: display=$displayName, user=$username, image=${imageUrl?.take(40)}")
+        LokiLogger.i(TAG, "Profile: ${LogRedact.account(username)}, image=${imageUrl != null}")
         _account.value = AccountInfo(
             username = username,
             displayName = displayName,
@@ -617,7 +618,7 @@ class PlaybackViewModel(
             playlistCount = pubProfile.publicPlaylists
         )
         AccountStore.rememberInfo(_account.value)
-        LokiLogger.i(TAG, "User: $username ($displayName), premium: $isPremium")
+        LokiLogger.i(TAG, "User: ${LogRedact.account(username)}, premium: $isPremium")
         // Remember this account so the account tab can switch back to it (#847). The cookies come
         // from the live session, not from what initialize was handed, so a refreshed sp_dc is kept.
         val cookies = runCatching { sess.snapshot().cookies }.getOrNull()

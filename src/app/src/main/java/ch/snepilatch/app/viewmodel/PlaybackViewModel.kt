@@ -3488,11 +3488,13 @@ class PlaybackViewModel(
         // Each source in the user's order until one has it (#1132). Only sources they switched on are
         // asked, so a chosen source is still never swapped for one they did not pick (#480).
         for ((index, source) in order.withIndex()) {
-            val played = if (source == AppSettings.SOURCE_SPFY) {
-                playFromSpfyCdn(event, trackUri, title, artist, art, resolveStart, last = index == order.lastIndex)
-            } else {
-                resumeLoader.playFromSource(event, trackUri, source, title, artist, art)
+            val played = when (source) {
+                AppSettings.SOURCE_SPFY -> playFromSpfyCdn(event, trackUri, title, artist, art, resolveStart, last = index == order.lastIndex)
+                else -> resumeLoader.playFromSource(event, trackUri, source, title, artist, art)
             }
+            // A lookup cancelled by a skip stops here: it must not clear the new track's spinner, ask the
+            // next source, or stop the playing song and count a miss for a track nobody waits for.
+            currentCoroutineContext().ensureActive()
             if (played) {
                 isStreamLoading.value = false
                 // Spfy's stream pre-resolves on its own; a file source's next track is looked up here, or

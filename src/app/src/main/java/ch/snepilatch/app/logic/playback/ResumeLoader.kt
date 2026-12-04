@@ -7,6 +7,8 @@ import ch.snepilatch.app.logic.shared.LokiLogger
 import kotify.cdn.StreamInfo
 import kotify.cdn.StreamResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 
 /**
@@ -45,6 +47,9 @@ class ResumeLoader(private val hooks: Hooks) {
         } catch (e: Exception) {
             StreamResult.Failure(e.message ?: e.javaClass.simpleName, e)
         }
+        // A skip cancels this lookup, but the lossless helpers swallow the cancel and answer anyway, with a
+        // miss or with a stream. Neither is this track's to act on any more (#1199).
+        currentCoroutineContext().ensureActive()
         if (result !is StreamResult.Success) {
             LokiLogger.w(TAG, "No $source stream for $trackUri: ${(result as StreamResult.Failure).message}")
             return false

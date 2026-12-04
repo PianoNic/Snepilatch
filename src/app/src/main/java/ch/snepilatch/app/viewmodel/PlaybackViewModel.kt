@@ -36,7 +36,6 @@ import ch.snepilatch.app.logic.shared.StartupCache
 import ch.snepilatch.app.logic.shared.SavedAccount
 import ch.snepilatch.app.logic.shared.SessionHolder
 import ch.snepilatch.app.logic.shared.AppMessages
-import ch.snepilatch.app.logic.shared.spfyId
 
 import ch.snepilatch.app.logic.download.DownloadActions
 import ch.snepilatch.app.logic.playback.AudioSourceResolver
@@ -112,7 +111,8 @@ class PlaybackViewModel(
     private var player: PlayerConnect?
         get() = SessionHolder.player
         set(value) { SessionHolder.player = value }
-    private var username: String = ""
+    internal var username: String = ""
+        private set
     val isInitialized = MutableStateFlow(false)
 
     /** Set instead of [initError] so the UI still renders; only downloaded tracks play. */
@@ -1219,7 +1219,7 @@ class PlaybackViewModel(
      * `viewModelScope.launch(Dispatchers.IO) { try { val s = session ?: return@launch ... } catch ... }`
      * that appeared throughout the ViewModel.
      */
-    private fun launchWithSession(
+    internal fun launchWithSession(
         tag: String,
         @StringRes errorMessage: Int? = null,
         @StringRes done: Int? = null,
@@ -2615,14 +2615,6 @@ class PlaybackViewModel(
     val showPlaylistPicker = MutableStateFlow(false)
     val duplicateAdd = MutableStateFlow<DuplicateAdd?>(null)
 
-    fun showPlaylistPickerForTrack(trackUri: String) { showPlaylistPickerForTracks(listOf(trackUri)) }
-
-    fun showPlaylistPickerForTracks(trackUris: List<String>) {
-        if (trackUris.isEmpty()) return
-        pendingPlaylistTrackUris.value = trackUris
-        showPlaylistPicker.value = true
-    }
-
     fun skipToQueueIndex(index: Int) {
         if (RelayJam.remoteOnly) return
         if (engineOwnsPlayback) {
@@ -2774,76 +2766,6 @@ class PlaybackViewModel(
                     applyQueue(kotify.api.playerstatus.queueViewOf(state), Song(sess))
                 }
             }
-        }
-    }
-
-    // Playback-context bridges: these read PlayerConnect / playingContext (playback-owned), then hand
-    // off to DetailViewModel via DetailRoutes to open the resolved page.
-    fun openAlbumFromCurrentTrack() {
-        launchWithPlayer("openAlbumFromCurrentTrack") { pc ->
-            val state = pc.getState() ?: return@launchWithPlayer
-            val track = state.track ?: return@launchWithPlayer
-            if (openShowOf(track)) return@launchWithPlayer
-            val albumUri = track.albumUri?.takeIf { it.isNotBlank() }
-                ?: state.context_uri?.takeIf { it.contains(":album:") }
-            if (albumUri != null) {
-                val albumId = albumUri.removePrefix("spotify:album:")
-                DetailRoutes.openAlbum(albumId)
-            } else {
-                LokiLogger.w(TAG, "No album URI on current track")
-            }
-        }
-    }
-
-    /**
-     * An episode has a show where a track has its artist and album, carried as `album_uri`, so both
-     * lines under the title open it. False for anything that is not an episode with a show.
-     */
-    private fun openShowOf(track: kotify.api.playerstatus.PlayerTrack): Boolean {
-        if (!track.uri.startsWith("spotify:episode:")) return false
-        val showUri = track.albumUri?.takeIf { it.startsWith("spotify:show:") } ?: return false
-        DetailRoutes.openShow(spfyId(showUri))
-        return true
-    }
-
-    fun navigateToContext() {
-        val ctx = playingContext.value ?: return
-        val uri = ctx.uri ?: return
-        when {
-            uri.contains(":playlist:") -> DetailRoutes.openPlaylist(uri.substringAfter(":playlist:"))
-            uri.contains(":album:") -> DetailRoutes.openAlbum(uri.substringAfter(":album:"))
-            uri.contains(":artist:") -> DetailRoutes.openArtist(uri.substringAfter(":artist:"))
-            uri.contains(":collection:tracks") -> DetailRoutes.openLikedSongs()
-            uri.contains(":show:") -> DetailRoutes.openShow(uri.substringAfter(":show:"))
-        }
-    }
-
-    fun openArtistFromCurrentTrack() {
-        launchWithPlayer("openArtistFromCurrentTrack") { pc ->
-            val state = pc.getState() ?: return@launchWithPlayer
-            val track = state.track ?: return@launchWithPlayer
-            if (openShowOf(track)) return@launchWithPlayer
-            val artistUri = track.artistUri?.takeIf { it.isNotBlank() }
-            if (artistUri != null) {
-                val artistId = artistUri.removePrefix("spotify:artist:")
-                DetailRoutes.openArtist(artistId)
-            }
-        }
-    }
-
-    fun likeSong(trackId: String) {
-        if (_playback.value.track?.uri?.startsWith(LocalFiles.URI_PREFIX) == true) return
-        launchWithSession("likeSong", R.string.error_like, R.string.added_to_liked_songs) { sess ->
-            Song(sess).likeSong(trackId)
-            likedChanged("spotify:track:$trackId", true)
-        }
-    }
-
-    fun unlikeSong(trackId: String) {
-        if (_playback.value.track?.uri?.startsWith(LocalFiles.URI_PREFIX) == true) return
-        launchWithSession("unlikeSong", R.string.error_like, R.string.removed_from_liked_songs) { sess ->
-            Song(sess).unlikeSong(trackId)
-            likedChanged("spotify:track:$trackId", false)
         }
     }
 
@@ -4010,23 +3932,6 @@ class PlaybackViewModel(
                 else -> kotify.api.playlist.Playlist(sess).deletePlaylist(id, username)
             }
             onDone?.invoke()
-        }
-    }
-
-    /** [onSaved] runs once the server has taken it, for a caller that shows the library. */
-    fun followArtist(artistId: String, onSaved: (() -> Unit)? = null) {
-        launchWithSession("followArtist", R.string.error_follow, R.string.added_to_library) { sess ->
-            Artist(sess).follow(artistId)
-            onSaved?.invoke()
-        }
-    }
-
-    fun savePlaylist(playlistId: String, onSaved: (() -> Unit)? = null) {
-        launchWithSession("savePlaylist", R.string.error_save_library, R.string.added_to_library) { sess ->
-            // Playlists live in the rootlist, not the generic library (which rejects PLAYLIST uris),
-            // so saveToLibrary needs the current username.
-            kotify.api.playlist.Playlist(sess).saveToLibrary(playlistId, username)
-            onSaved?.invoke()
         }
     }
 

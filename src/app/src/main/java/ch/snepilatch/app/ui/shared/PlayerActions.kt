@@ -18,6 +18,7 @@ import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.logic.shared.shareSpfyUri
 import ch.snepilatch.app.viewmodel.DetailRoutes
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
+import ch.snepilatch.app.viewmodel.openEqualizer
 
 /**
  * One action per [PlayerShortcut] except LIKE (which keeps its toggle button). The player's three

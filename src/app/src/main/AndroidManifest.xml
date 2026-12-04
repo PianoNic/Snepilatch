@@ -12,7 +12,7 @@
 
     <application
         android:name=".KotifyApp"
-        android:allowBackup="true"
+        android:allowBackup="false"
         android:appCategory="audio"
         android:largeHeap="true"
         android:dataExtractionRules="@xml/data_extraction_rules"

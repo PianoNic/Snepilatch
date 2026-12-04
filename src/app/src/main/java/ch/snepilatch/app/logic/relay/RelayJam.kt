@@ -174,6 +174,9 @@ object RelayJam {
         scope.launch {
             guest?.applyLocally(command)
             val answer = relay.request(RelayCodec.command(command))
+            val lost = answer == null || (answer is RelayEvent.Error && answer.code == RelayClient.DISCONNECTED)
+            // A command that never reached the host is said, not dropped silently (#1186).
+            if (lost) playback?.emitMessage(R.string.jam_not_ready)
             if (answer is RelayEvent.Error && answer.code == NOT_ALLOWED) playback?.emitMessage(R.string.jam_host_only)
         }
         return true
@@ -314,7 +317,8 @@ object RelayJam {
         }
         // Hold until the guest has made this account's next the host's next (RelayGuest.prepareNext).
         SessionHolder.player?.holdAtTrackEnd = true
-        guest = RelayGuest(scope, ViewModelRelayPlayer(vm), relay::serverNow) { following = it }.also {
+        val connected = { relay.state.value is RelayClient.State.Connected }
+        guest = RelayGuest(scope, ViewModelRelayPlayer(vm), relay::serverNow, connected) { following = it }.also {
             it.start()
             lastHostPlayback?.let(it::follow)
         }

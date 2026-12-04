@@ -2,6 +2,7 @@ package ch.snepilatch.app.viewmodel
 
 import androidx.lifecycle.viewModelScope
 import ch.snepilatch.app.data.TrackInfo
+import ch.snepilatch.app.logic.relay.ViewModelRelayPlayer
 import io.mockk.coEvery
 import io.mockk.every
 import io.mockk.mockk
@@ -61,6 +62,64 @@ class QueueEditConcurrencyTest {
         is_playing = true, is_paused = false, track = null, position_as_of_timestamp = 0,
         play_origin = null, next_tracks = entries.map { it.track },
     )
+
+    private val added = listOf("spotify:track:x", "spotify:track:y")
+
+    private fun showQueueWith(first: TrackInfo) {
+        rig.vm._queue.value = listOf(first, track("b"))
+        rig.vm._queuedCount.value = 2
+    }
+
+    @Test
+    fun anAddWaitsForARemovalThatIsStillBeingSent() = runBlocking {
+        val removed = track("a")
+        val removal = CompletableDeferred<Boolean>()
+        coEvery { rig.player.removeFromQueue(any()) } coAnswers { removal.await() }
+        showQueueWith(removed)
+
+        rig.vm.removeFromQueue(removed)
+        rig.vm.addAllToQueue(added)
+        delay(200)
+        coVerify(exactly = 0) { rig.player.addToQueue(any()) }
+
+        removal.complete(true)
+        coVerify(timeout = 2_000) { rig.player.addToQueue(added) }
+    }
+
+    @Test
+    fun aRemovalWaitsForAnAddThatIsStillBeingSent() = runBlocking {
+        val removed = track("a")
+        val add = CompletableDeferred<Unit>()
+        coEvery { rig.player.addToQueue(any()) } coAnswers { add.await() }
+        coEvery { rig.player.removeFromQueue(any()) } returns true
+        showQueueWith(removed)
+
+        rig.vm.addAllToQueue(added)
+        rig.vm.removeFromQueue(removed)
+        delay(200)
+        coVerify(exactly = 0) { rig.player.removeFromQueue(any()) }
+
+        add.complete(Unit)
+        coVerify(timeout = 2_000) { rig.player.removeFromQueue(removed.qid!!) }
+    }
+
+    @Test
+    fun aRelayGuestsPlayNextWaitsForARemovalThatIsStillBeingSent() = runBlocking {
+        val removed = track("a")
+        val removal = CompletableDeferred<Boolean>()
+        coEvery { rig.player.removeFromQueue(any()) } coAnswers { removal.await() }
+        showQueueWith(removed)
+
+        rig.vm.removeFromQueue(removed)
+        val relayPlayer = ViewModelRelayPlayer(rig.vm)
+        val playNext = launch { relayPlayer.playNext("spotify:track:x", null) }
+        delay(200)
+        coVerify(exactly = 0) { rig.player.playNext(any(), any()) }
+
+        removal.complete(true)
+        playNext.join()
+        coVerify { rig.player.playNext("spotify:track:x", null) }
+    }
 
     @Test
     fun confirmationReadStartedBeforeSkipMustNotRestoreConsumedHead() = runBlocking {

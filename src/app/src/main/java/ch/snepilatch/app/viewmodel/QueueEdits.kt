@@ -80,6 +80,14 @@ internal suspend fun PlaybackViewModel.drainQueueRemovals(pc: PlayerConnect) {
     }
 }
 
+/**
+ * One queue write at a time, as the removals and moves already go. A write is built on the queue it
+ * read, so one that overlaps another is refused or undoes it. That holds for every kind of write,
+ * a single add included.
+ */
+internal suspend fun <T> PlaybackViewModel.queueWrite(write: suspend () -> T): T =
+    queueEditMutex.withLock { withContext(queueIoDispatcher) { write() } }
+
 /** Hide the visible next row so two quick presses walk successive entries before the echo. */
 internal fun PlaybackViewModel.popQueueEntryForSkip(): TrackInfo? {
     val next = _queue.value.firstOrNull() ?: return null

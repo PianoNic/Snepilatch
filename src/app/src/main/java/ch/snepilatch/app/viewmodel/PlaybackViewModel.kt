@@ -556,6 +556,8 @@ class PlaybackViewModel(
                 // Deliberately replacing the current session, so drop the in-flight guard first,
                 // otherwise initialize() waits on the job this is recovering from.
                 initJob = null
+                // The holder still has the dead session, which initialize() would adopt as running (#1168).
+                tearDownSession()
                 initialize(savedCookies)
             }
         }
@@ -564,6 +566,7 @@ class PlaybackViewModel(
     /** Terminal "you must sign in again" state — the notification + now-playing error + loading gate. */
     private fun surfaceAuthLost() {
         authRecovering = false
+        needsLogin.value = true // a lost login asks for a new one (#1168)
         initError.value = UiMessage(R.string.auth_lost)
         isInitialized.value = false
         MusicPlaybackService.instance?.showError(
@@ -796,6 +799,9 @@ class PlaybackViewModel(
                 // Not a failure and not ours to report: swallowing it surfaced a torn-down scope as
                 // "Init failed: Job was cancelled", which reads as a network fault and is not one.
                 throw e
+            } catch (e: kotify.client.AuthExpiredException) {
+                LokiLogger.w(TAG, "Init: the saved login is dead (${e.message}), asking to sign in again")
+                surfaceAuthLost()
             } catch (e: Exception) {
                 LokiLogger.e(TAG, "Init failed", e)
                 val msg = e.message ?: "Unknown error"
@@ -838,17 +844,13 @@ class PlaybackViewModel(
                     cooldownSeconds.value = 0
                     initError.value = null
                     // Retry after cooldown
-                    try {
-                        val ctx = MusicPlaybackService.instance as? android.content.Context ?: return@launch
-                        val savedCookies = ch.snepilatch.app.logic.shared.loadCookies(ctx)
-                        if (savedCookies != null) {
-                            initJob = null
-                            initialize(savedCookies)
-                        } else {
-                            needsLogin.value = true
-                        }
-                    } catch (_: Exception) {
+                    val ctx = MusicPlaybackService.instance as? android.content.Context ?: return@launch
+                    val savedCookies = runCatching { ch.snepilatch.app.logic.shared.loadCookies(ctx) }.getOrNull()
+                    if (savedCookies == null) {
                         needsLogin.value = true
+                    } else {
+                        initJob = null
+                        initialize(savedCookies)
                     }
                 } else {
                     initError.value = UiMessage(raw = msg)

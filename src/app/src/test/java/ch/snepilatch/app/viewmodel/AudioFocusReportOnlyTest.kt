@@ -54,6 +54,45 @@ class AudioFocusReportOnlyTest {
         verify(exactly = 0) { rig.service.syncPlay(any()) }
     }
 
+    /**
+     * #1189: the echo of a call's pause must not clear ExoPlayer's playWhenReady, or ExoPlayer cannot
+     * resume itself at hang-up and no regain ever reaches [PlaybackViewModel.handleAudioFocusResumed].
+     */
+    @Test
+    fun theEchoOfAFocusPause_showsPausedButLeavesExoPlayerWantingToPlay() {
+        rig.seedStreaming(positionMs = 30_000)
+        rig.vm.handleAudioFocusPaused(permanent = false)
+
+        rig.vm.handleRemotePause(30_000)
+
+        verify(exactly = 0) { rig.service.syncPause() }
+        assertTrue(rig.vm._playback.value.isPaused)
+    }
+
+    /** #1189: only the one echo is skipped; a pause from another device during the call is real. */
+    @Test
+    fun aSecondRemotePauseDuringTheCall_pausesExoPlayer() {
+        rig.seedStreaming(positionMs = 30_000)
+        rig.vm.handleAudioFocusPaused(permanent = false)
+        rig.vm.handleRemotePause(30_000)
+
+        rig.vm.handleRemotePause(31_000)
+
+        verify(exactly = 1) { rig.service.syncPause() }
+    }
+
+    /** #1189: a call over before the echo came leaves no skip behind for a later, real pause. */
+    @Test
+    fun aRegainBeforeTheEcho_leavesTheNextPauseReal() {
+        rig.seedStreaming(positionMs = 30_000)
+        rig.vm.handleAudioFocusPaused(permanent = false)
+        rig.vm.handleAudioFocusResumed()
+
+        rig.vm.handleRemotePause(30_000)
+
+        verify(exactly = 1) { rig.service.syncPause() }
+    }
+
     /** Issue #700: a pause the user chose stays paused through a call. */
     @Test
     fun focusRegain_afterAManualPause_doesNotResume() {

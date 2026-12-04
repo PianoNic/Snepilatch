@@ -2,6 +2,7 @@ package ch.snepilatch.app.viewmodel
 
 import ch.snepilatch.app.logic.playback.OfflinePlayer
 import ch.snepilatch.app.logic.shared.AppSettings
+import ch.snepilatch.app.logic.shared.LokiLogger
 
 /**
  * Audio focus moved, so report it to Spfy — and *only* report it.
@@ -40,12 +41,26 @@ internal fun PlaybackViewModel.handleAudioFocusPaused(permanent: Boolean) {
         }
         pausedByFocusLoss = false
     }
+    focusEchoPending = !permanent && pausedByFocusLoss
     launchWithPlayer("focusPaused") { p -> p.localPause(_playback.value.positionMs) }
 }
 
 /** Only a focus loss that paused us may resume us; a pause the user chose stays. */
 internal fun PlaybackViewModel.handleAudioFocusResumed() {
+    focusEchoPending = false
     if (!isStreaming.value || !pausedByFocusLoss) return
     pausedByFocusLoss = false
     launchWithPlayer("focusResumed") { p -> p.localResume(_playback.value.positionMs) }
+}
+
+/**
+ * True once for the echo of a transient focus pause (#1189). That echo shows paused but must leave
+ * ExoPlayer's playWhenReady alone: ExoPlayer only resumes itself when the call ends if it still wants
+ * to play, and pausing it here meant no regain ever fired. A second remote pause is a real one.
+ */
+internal fun PlaybackViewModel.consumeFocusEcho(): Boolean {
+    if (!focusEchoPending) return false
+    focusEchoPending = false
+    LokiLogger.i("AudioFocus", "Pause echo of a focus loss: ExoPlayer resumes itself when focus returns")
+    return true
 }

@@ -214,6 +214,9 @@ class PlaybackViewModel(
     // command, so this matches it rather than inventing something.
     private var tapUri: String? = null
     private var tapFileId: kotlinx.coroutines.CompletableDeferred<String>? = null
+
+    @Volatile private var holdPaused = false
+
     private var earlyLoadedUri: String? = null
 
     private val preload = Preload(viewModelScope) { track, at -> resumeLoader.preloadFileSource(track, at) }
@@ -2565,6 +2568,7 @@ class PlaybackViewModel(
      * short-circuits instead of double-loading.
      */
     private suspend fun optimisticTapPlay(track: TrackInfo) {
+        holdPaused = false
         val t0 = System.currentTimeMillis()
         try {
             val trackUri = track.uri
@@ -2675,28 +2679,6 @@ class PlaybackViewModel(
                 LokiLogger.e(TAG, "addAllToQueue", e)
                 _errorMessage.tryEmit(UiMessage(R.string.error_add_queue))
             }
-        }
-    }
-
-    /** In-app EQ on: our screen owns the curve. Off: hand the user to their external EQ app. */
-    fun openEqualizer(context: android.content.Context) {
-        if (AppSettings.eqInApp) {
-            navigateTo(Screen.EQUALIZER)
-            return
-        }
-        try {
-            context.startActivity(
-                android.content.Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
-                    .putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                    .putExtra(
-                        android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE,
-                        android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC
-                    )
-            )
-        } catch (e: Exception) {
-            // No system EQ panel on this device; our own screen is the only thing we can offer.
-            LokiLogger.w(TAG, "No external EQ panel: ${e.message}")
-            navigateTo(Screen.EQUALIZER)
         }
     }
 
@@ -3388,6 +3370,7 @@ class PlaybackViewModel(
     }
 
     private suspend fun resolveAndPlay(event: kotify.api.playerstatus.TrackChangeEvent) {
+        holdPaused = event.paused == true // Spfy moved on while paused: the new track stays paused (#1150)
         preload.cancel()
         val resolveStart = System.currentTimeMillis()
         val current = event.current ?: return
@@ -3508,7 +3491,7 @@ class PlaybackViewModel(
                 MusicPlaybackService.instance?.stop()
             }
             playUrlAt = System.currentTimeMillis()
-            val coldStart = coldStartPending
+            val coldStart = coldStartPending || holdPaused
             withContext(Dispatchers.Main) {
                 MusicPlaybackService.instance?.playDrmUrl(
                     stream.cdnUrl, stream.certificate, title, artist, art,
@@ -3599,7 +3582,7 @@ class PlaybackViewModel(
             ?: return false
         withContext(Dispatchers.Main) { MusicPlaybackService.instance?.stop() }
         playUrlAt = System.currentTimeMillis()
-        val coldStart = coldStartPending
+        val coldStart = coldStartPending || holdPaused
         withContext(Dispatchers.Main) {
             // Nothing to record: the file is already on disk, so recording it would pay a ~69MB buffer
             // and a memcpy of every decoded buffer to re-derive what we are playing from.
@@ -3667,7 +3650,7 @@ class PlaybackViewModel(
         val episodeId = trackUri.removePrefix("spotify:episode:")
         return try {
             val ep = resolver.resolveEpisode(episodeId)
-            val coldStart = coldStartPending
+            val coldStart = coldStartPending || holdPaused
             val passthroughUrl = ep?.passthroughUrl?.takeIf { ep.isPassthrough }
             val fileId = ep?.fileId
             when {
@@ -3746,7 +3729,7 @@ class PlaybackViewModel(
 
             // External/RSS: direct https url, no DRM. Stream it as-is.
             if (fileId == null && externalUrl != null) {
-                val coldStart = coldStartPending
+                val coldStart = coldStartPending || holdPaused
                 withContext(Dispatchers.Main) { MusicPlaybackService.instance?.stop() }
                 playUrlAt = System.currentTimeMillis()
                 withContext(Dispatchers.Main) {
@@ -3764,7 +3747,7 @@ class PlaybackViewModel(
                 val resolver = cdnResolver ?: throw IllegalStateException("CdnResolver not initialized")
                 latestFileId = fileId
                 val stream = resolver.resolveForFileId(fileId)
-                val coldStart = coldStartPending
+                val coldStart = coldStartPending || holdPaused
                 withContext(Dispatchers.Main) { MusicPlaybackService.instance?.stop() }
                 playUrlAt = System.currentTimeMillis()
                 withContext(Dispatchers.Main) {

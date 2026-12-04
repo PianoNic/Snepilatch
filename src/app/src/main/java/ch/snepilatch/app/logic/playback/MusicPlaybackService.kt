@@ -299,6 +299,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
 
         player.addListener(object : Player.Listener {
             override fun onIsPlayingChanged(isPlaying: Boolean) {
+                ExoClock.sample(player)
                 updateNotification()
             }
 
@@ -318,6 +319,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             }
 
             override fun onPlaybackStateChanged(playbackState: Int) {
+                ExoClock.sample(player)
                 updateNotification()
                 syncControlPlaneLocks()
                 if (playbackState == Player.STATE_ENDED) {
@@ -403,6 +405,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                 newPosition: Player.PositionInfo,
                 reason: Int,
             ) {
+                ExoClock.sample(player)
                 if (reason == Player.DISCONTINUITY_REASON_SEEK && captureUri != null) {
                     LokiLogger.i(TAG, "seek during capture to ${newPosition.positionMs}ms, recording on from there for $captureUri")
                     infiniPlayTap.markPosition(newPosition.positionMs)
@@ -688,6 +691,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             // source, so they go through a dedicated header-injecting MediaSource.
             // Both accept a start position so resume-from-idle seeks on load.
             infiniPlayTap.markPosition(startPositionMs)
+            ExoClock.newMedia()
             // A playlist streams segment by segment, so the progressive, cached path does not apply to it.
             if ((headers.isEmpty() && cacheKey == null) || isHlsPlaylist(url)) {
                 player.setMediaItem(buildMediaItem(url), startPositionMs)
@@ -733,6 +737,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             .path(ch.snepilatch.app.R.raw.silent_ad.toString())
             .build()
         mainHandler.post {
+            ExoClock.newMedia()
             val source = ProgressiveMediaSource.Factory(DefaultDataSource.Factory(this))
                 .createMediaSource(MediaItem.fromUri(uri))
             player.setMediaSource(source)
@@ -1044,6 +1049,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         idleArtUrl = null
         mainHandler.post {
             onceReady(null)
+            ExoClock.newMedia()
             player.stop()
             player.clearMediaItems()
         }
@@ -1243,6 +1249,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             // dance — eliminates the race where the post-ready seek fails to actually
             // produce audio (the bug in the cold-start sync).
             infiniPlayTap.markPosition(startPositionMs)
+            ExoClock.newMedia()
             player.setMediaSource(buildDrmSource(url, certificate, pssh), startPositionMs)
             player.playWhenReady = startPlaying
             onceReady {
@@ -1592,6 +1599,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         // other reasons (e.g. low memory) we want the session to stay live
         // so the next launch can resume.
         instance = null
+        ExoClock.newMedia()
         serviceReady.value = false
         LokiLogger.i(TAG, "Service destroyed")
         super.onDestroy()

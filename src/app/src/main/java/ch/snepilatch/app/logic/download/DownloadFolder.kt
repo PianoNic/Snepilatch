@@ -8,6 +8,8 @@ import ch.snepilatch.app.logic.shared.LokiLogger
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.io.File
+import java.io.IOException
 import java.io.OutputStream
 import ch.snepilatch.app.logic.shared.AppSettings
 
@@ -22,6 +24,8 @@ object DownloadFolder {
 
     private const val TAG = "DownloadFolder"
     private const val PREF_KEY = "download_folder_uri"
+    private const val COPY_BUFFER = 64 * 1024
+    private const val MAX_SAME_NAME = 9
 
     private var appContext: Context? = null
 
@@ -74,6 +78,58 @@ object DownloadFolder {
         }.also { created ->
             if (created == null) LokiLogger.e(TAG, "createDocument returned null for '$name' ($mimeType)")
         }
+    }
+
+    /**
+     * Creates [name] holding [payload]'s bytes, returning its document uri, or null when it was not written
+     * whole. The copy goes to a ".part" name, which no listing of the folder takes for audio, and is renamed
+     * only after its size matches: a copy cut off by a process kill would otherwise sit under the final name,
+     * and a folder scan would import it as a complete track (#1193).
+     */
+    fun writeFile(name: String, payload: File): Uri? {
+        // A typed document gets that type's extension appended by the provider; the generic type keeps ".part"
+        // last. After the rename the provider types the file by its extension.
+        val part = createFile("$name.part", "application/octet-stream") ?: return null
+        var kept: Uri? = null
+        try {
+            val sink = openOutput(part) ?: throw IOException("no output stream")
+            sink.use { payload.inputStream().use { source -> source.copyTo(it, COPY_BUFFER) } }
+            // A provider that reports no size cannot be checked; the rename still keeps a kill from being kept.
+            val size = size(part)
+            if (size == null || size == payload.length()) kept = renameToFree(part, name)
+            if (kept == null) LokiLogger.e(TAG, "$name not kept: $size of ${payload.length()} bytes, or the rename failed")
+        } catch (e: IOException) {
+            LokiLogger.e(TAG, "writing $name into the folder failed: ${e.message}")
+        } finally {
+            if (kept == null) delete(part.toString())
+        }
+        return kept
+    }
+
+    /** The document's size as its provider reports it, or null when it reports none. */
+    fun size(documentUri: Uri): Long? {
+        val ctx = appContext ?: return null
+        return runCatching {
+            ctx.contentResolver.query(documentUri, arrayOf(DocumentsContract.Document.COLUMN_SIZE), null, null, null)
+                ?.use { c -> if (c.moveToFirst() && !c.isNull(0)) c.getLong(0) else null }
+        }.getOrNull()
+    }
+
+    /**
+     * [name], or the first free "name (n)" when it is taken: a provider numbers a file it creates under a
+     * taken name but refuses a rename onto one, and a second track of the same artist and title is no error.
+     */
+    private fun renameToFree(part: Uri, name: String): Uri? {
+        val base = name.substringBeforeLast('.')
+        val extension = name.substringAfterLast('.')
+        return (sequenceOf(name) + (1..MAX_SAME_NAME).asSequence().map { "$base ($it).$extension" })
+            .firstNotNullOfOrNull { rename(part, it) }
+    }
+
+    /** Renames the document, returning its uri afterwards, or null when the provider refused. */
+    fun rename(documentUri: Uri, name: String): Uri? {
+        val ctx = appContext ?: return null
+        return runCatching { DocumentsContract.renameDocument(ctx.contentResolver, documentUri, name) }.getOrNull()
     }
 
     fun openOutput(documentUri: Uri): OutputStream? {

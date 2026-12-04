@@ -382,23 +382,7 @@ object TrackDownloader {
 
         try {
             val name = DownloadFolder.fileName(request.title, request.artist, finalExtension)
-            val target = DownloadFolder.createFile(name, mimeTypeFor(finalExtension)) ?: return null
-            val sink = DownloadFolder.openOutput(target) ?: run {
-                LokiLogger.e(TAG, "could not open $target for writing")
-                DownloadFolder.delete(target.toString())
-                return null
-            }
-            // A copy that dies partway leaves a truncated file in the user's folder with no index row,
-            // which nothing can then find or clean up: prune only drops rows whose file is gone, never
-            // files with no row. Delete it and report the same "could not write" outcome.
-            runCatching {
-                sink.use { payload.inputStream().use { source -> source.copyTo(it, BUFFER) } }
-            }.getOrElse {
-                LokiLogger.e(TAG, "writing '${request.title}' into the folder failed: ${it.message}")
-                DownloadFolder.delete(target.toString())
-                if (it is CancellationException) throw it
-                return null
-            }
+            val target = DownloadFolder.writeFile(name, payload) ?: return null
             return record(request, info, target.toString(), finalExtension, payload.length(), tags)
         } finally {
             remuxTemp?.delete()
@@ -477,7 +461,7 @@ object TrackDownloader {
             }
             return target.length()
         }
-        fetchChunked(info, target, onProgress)
+        fetchChunked(target, onProgress) { range -> open(info, range) }
         return target.length()
     }
 
@@ -488,7 +472,7 @@ object TrackDownloader {
      * about three minutes. Asking for explicit ranges sidesteps that and the same track lands in
      * seconds. Ranges are sequential, so the file is written in order and nothing needs reassembling.
      */
-    private fun fetchChunked(info: StreamInfo, target: File, onProgress: (Int) -> Unit) {
+    internal fun fetchChunked(target: File, onProgress: (Int) -> Unit, open: (range: String) -> Body) {
         var position = 0L
         var total = -1L
         var lastPercent = -1
@@ -497,7 +481,7 @@ object TrackDownloader {
             while (total < 0 || position < total) {
                 val end = position + CHUNK_BYTES - 1
                 var chunkBytes = 0L
-                open(info, range = "bytes=$position-$end").use { body ->
+                open("bytes=$position-$end").use { body ->
                     if (total < 0) total = contentRangeTotal(body.contentRange) ?: body.contentLength()
                     val stream = body.byteStream()
                     // Reported per buffer rather than per chunk, or a six megabyte track would move
@@ -522,9 +506,11 @@ object TrackDownloader {
                 if (total < 0 || chunkBytes == 0L) break
             }
         }
+        // An IOException, so the fetch's one retry runs rather than tagging and keeping half a track (#1193).
+        if (total > 0 && position < total) throw java.io.IOException("stream ended at $position of $total bytes")
     }
 
-    private class Body(private val response: okhttp3.Response) : AutoCloseable {
+    internal class Body(private val response: okhttp3.Response) : AutoCloseable {
         val contentRange: String? = response.header("Content-Range")
         fun contentLength(): Long = response.body?.contentLength() ?: -1
         fun byteStream(): java.io.InputStream = response.body?.byteStream() ?: error("empty body")

@@ -91,6 +91,9 @@ import ch.snepilatch.app.ui.shared.LocalOpenProfileMenu
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
 import ch.snepilatch.app.logic.shared.CardColors
 import ch.snepilatch.app.logic.shared.extractCardColorsFromArt
+import ch.snepilatch.app.logic.shared.CoverColors
+import ch.snepilatch.app.logic.shared.homeCardColorCache
+import kotlin.coroutines.cancellation.CancellationException
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.viewmodel.DetailViewModel
 import ch.snepilatch.app.viewmodel.HomeViewModel
@@ -529,11 +532,18 @@ private fun homeCardColors(item: kotify.api.home.HomeSectionItem): CardColors {
             ?.let { lerp(it, Color.Black, 0.3f) }
     } ?: SnepilatchGray
     val art = homeArt(item)
+    // A cover read before needs no state and no coroutine: a card that scrolls back in, or a slot
+    // reused for that cover, has its colours on the first frame.
+    remember(art) { art?.let { homeCardColorCache[it] } }?.let { return it }
     val context = LocalContext.current
-    val palette by produceState<CardColors?>(null, art) {
-        value = art?.let { runCatching { extractCardColorsFromArt(context, it) }.getOrNull() }
+    val read by produceState<CoverColors?>(null, art) {
+        value = art?.let { url ->
+            val colors = runCatching { extractCardColorsFromArt(context, url) }
+                .getOrElse { if (it is CancellationException) throw it else null }
+            CoverColors(url, colors)
+        }
     }
-    return palette ?: CardColors(
+    return read?.forCover(art) ?: CardColors(
         base = stated,
         glow = lerp(stated, Color.White, 0.15f),
         counterGlow = lerp(stated, Color.Black, 0.35f)

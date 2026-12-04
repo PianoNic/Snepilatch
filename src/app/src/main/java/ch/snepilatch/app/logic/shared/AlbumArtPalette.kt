@@ -9,6 +9,8 @@ import androidx.palette.graphics.Palette
 import ch.snepilatch.app.data.ThemeColors
 import coil.request.ImageRequest
 import coil.request.SuccessResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 
 /**
  * Loads an image from a URL and extracts a [ThemeColors] palette suitable for the
@@ -88,8 +90,17 @@ data class CardColors(val base: Color, val glow: Color, val counterGlow: Color)
  * shades, which is what gives the card light coming out of the cover rather than a flat ramp.
  *
  * Returns null if the image fails to load, and the caller falls back to the colour the feed states.
+ * Runs off the main thread and remembers the result per cover in [homeCardColorCache].
  */
-suspend fun extractCardColorsFromArt(context: Context, imageUrl: String): CardColors? {
+suspend fun extractCardColorsFromArt(context: Context, imageUrl: String): CardColors? =
+    homeCardColorCache[imageUrl]
+        ?: withContext(Dispatchers.Default) { readCardColors(context, imageUrl) }
+            ?.also { homeCardColorCache.put(imageUrl, it) }
+
+/** Enough for the single-item cards one Home feed holds. */
+val homeCardColorCache = CardColorCache(capacity = 32)
+
+private suspend fun readCardColors(context: Context, imageUrl: String): CardColors? {
     val (bitmap, palette) = paletteOf(context, imageUrl) ?: return null
     // The card takes its ground from the cover's outer ring, not from a swatch: these covers are
     // built on a solid colour that runs to the edge, and that edge is the colour the card is meant

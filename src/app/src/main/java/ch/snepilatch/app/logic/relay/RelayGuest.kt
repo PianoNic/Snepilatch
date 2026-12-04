@@ -30,6 +30,7 @@ class RelayGuest(
     @Volatile private var host: RelayPlayback? = null
 
     private var trackCommand: Pair<String, Long>? = null
+    private var trackTries = 0
     private var lastSeekAt = Long.MIN_VALUE / 2
     private var lastPauseAt = Long.MIN_VALUE / 2
 
@@ -144,10 +145,15 @@ class RelayGuest(
     }
 
     private suspend fun playTrack(target: RelayPlayback, trackUri: String, now: Long) {
-        val previous = trackCommand
-        if (previous != null && previous.first == trackUri && now - previous.second < TRACK_RETRY_MS) return
+        if (isLocalFile(trackUri)) return
+        val previous = trackCommand?.takeIf { it.first == trackUri }
+        if (previous != null && now - previous.second < TRACK_RETRY_MS) return
+        // A track that would not load twice is left until the host moves on: a play every 8 s for
+        // minutes is not what a web player sends (#1187).
+        trackTries = if (previous != null) trackTries + 1 else 1
+        if (trackTries > MAX_TRACK_TRIES) return
         trackCommand = trackUri to now
-        applied { player.play(trackUri, target.contextUri) }
+        applied { player.play(trackUri, sharedContext(target.contextUri)) }
     }
 
     private suspend fun matchPosition(target: RelayPlayback, now: Long) {
@@ -179,6 +185,7 @@ class RelayGuest(
         const val CHECK_MS = 5_000L
         const val LOAD_GRACE_MS = 1_500L
         const val TRACK_RETRY_MS = 8_000L
+        const val MAX_TRACK_TRIES = 2
         const val SEEK_COOLDOWN_MS = 3_000L
         const val PAUSE_COOLDOWN_MS = 2_000L
         const val SEEK_LEAD_MS = 300L

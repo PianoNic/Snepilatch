@@ -60,6 +60,31 @@ class RelayGuestTest {
         RelayGuest(backgroundScope, player, { currentTime }) { player.applying = it }.also { it.start() }
 
     @Test
+    fun theHostsLikedSongs_playTheTrackAlone() = runTest {
+        // #1187: a collection context resolves to the guest's own Liked Songs.
+        val player = FakePlayer()
+        val guest = guest(player)
+        guest.follow(hostPlayback("track:host", 0, paused = false, at = currentTime).copy(contextUri = "spotify:user:host:collection"))
+        runCurrent()
+        assertEquals(listOf("play:track:host:null"), player.calls)
+    }
+
+    @Test
+    fun aTrackThatWillNotLoad_isTriedTwice_notEveryEightSeconds() = runTest {
+        // #1187: the guest sent play every 8 s for as long as the host's track lasted.
+        val player = FakePlayer()
+        val guest = guest(player)
+        guest.follow(hostPlayback("track:host", 0, paused = false, at = currentTime))
+        repeat(6) {
+            runCurrent()
+            player.flow.value = player.flow.value.copy(trackUri = "track:mine")
+            advanceTimeBy(RelayGuest.TRACK_RETRY_MS + 100)
+            guest.reconcile()
+        }
+        assertEquals(RelayGuest.MAX_TRACK_TRIES, player.calls.count { it.startsWith("play:") })
+    }
+
+    @Test
     fun aDifferentTrack_isPlayedInTheHostsContext_thenSoughtToWhereTheHostIs() = runTest {
         val player = FakePlayer()
         val guest = guest(player)

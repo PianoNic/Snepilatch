@@ -68,6 +68,7 @@ import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
@@ -257,6 +258,10 @@ class PlaybackViewModel(
     @Volatile
     private var advancePendingReconnect = false
     private var resolveJob: Job? = null  // Cancel in-flight resolveAndPlay when a new track arrives
+
+    // A playback error's recovery and the track it reloads, published as one value because Kotify's
+    // threads read it; cancelled when the app moves to another track.
+    @Volatile private var recovery: Pair<String?, Job>? = null
 
 
     // Account
@@ -630,6 +635,7 @@ class PlaybackViewModel(
 
     /** Disconnects the running player, closes its connections and drops the holder, so the next init starts from nothing. */
     private fun tearDownSession() {
+        recovery?.second?.cancel()
         JamHolder.clear()
         SessionHolder.player?.let {
             try { kotlinx.coroutines.runBlocking { it.disconnect() } } catch (_: Exception) {}
@@ -645,6 +651,7 @@ class PlaybackViewModel(
      */
     internal suspend fun shutDownSession() = withContext(Dispatchers.IO) {
         initJob?.cancel(); initJob = null
+        recovery?.second?.cancel()
         withContext(Dispatchers.Main) { MusicPlaybackService.instance?.stop() }
         clearStream(); stopPositionTicker()
         _playback.value = PlaybackUiState(); playingContext.value = null; _account.value = AccountInfo()
@@ -1035,6 +1042,7 @@ class PlaybackViewModel(
             // transfer produces one of these as well and is already loading it (#787).
             if (event.source == TrackChangeSource.STATE_MACHINE && !coldStartPending) {
                 LokiLogger.i(TAG, "[HandBack] state machine for this phone at ${event.positionMs}ms paused=${event.paused} -> ${event.current?.uri}")
+                cancelRecoveryOfAnotherTrack(event.current?.uri)
                 resolveJob?.cancel()
                 resolveJob = viewModelScope.launch(Dispatchers.IO) { takeOverHandedPlayback(event) }
                 return
@@ -1042,12 +1050,16 @@ class PlaybackViewModel(
             LokiLogger.d(TAG, "Skipping resolveAndPlay: not streaming (idle WS push)")
             return
         }
+        cancelRecoveryOfAnotherTrack(event.current?.uri)
         resolveJob?.cancel()
         resolveJob = viewModelScope.launch(Dispatchers.IO) {
             resolveAndPlay(event)
             if (queueSheetVisible.value) refreshQueue()
         }
     }
+
+    /** Only a load of another track replaces the recovery; the same track's event is no reason to stop it. */
+    private fun cancelRecoveryOfAnotherTrack(uri: String?) = recovery?.takeIf { it.first != uri }?.second?.cancel()
 
     /**
      * Re-establish state after the dealer WebSocket reconnects: pull the live state, refresh devices,
@@ -1450,7 +1462,11 @@ class PlaybackViewModel(
 
         // Detect playback transfer away — stop local ExoPlayer
         LokiLogger.d(TAG, "Transfer check: streaming=${isStreaming.value} hasActive=${state.has_active_device} isOurs=${state.is_active_device}")
+        val wasForeignDeviceActive = foreignDeviceActive
         foreignDeviceActive = state.has_active_device && !state.is_active_device
+        // A recovery has already cleared the stream, so the check below no longer sees it. Only the
+        // transfer itself counts: a lagging push after a hand-back here still names the other device.
+        if (foreignDeviceActive && !wasForeignDeviceActive) recovery?.second?.cancel()
         if (isStreaming.value && foreignDeviceActive) {
             LokiLogger.i(TAG, "Playback transferred to another device — stopping local stream")
             clearStream()
@@ -1989,14 +2005,18 @@ class PlaybackViewModel(
      * the lossless (third-party) path keeps the old hand-back-to-Spfy behaviour. The retry budget
      * resets on the next successful [MusicPlaybackService.onReady], so an unplayable track can't loop.
      */
-    internal suspend fun recoverFromPlaybackError(failedUri: String?, positionMs: Long) {
+    internal suspend fun recoverFromPlaybackError(failedUri: String?, positionMs: Long, failedTrack: TrackInfo? = _playback.value.track) {
         // Nothing to reload locally, or lossless mode: hand back to Spfy (previous behaviour).
         // A Spfy stream retries on Spfy wherever it stood in the order (#1132).
         if (failedUri == null || (AppSettings.preferredAudioSource.value != null && streamProvider.value != SPFY_CDN_PROVIDER)) {
             fallbackResume()
             return
         }
+        // A recovery cancelled during a failed attempt must not touch the budget or send the skip.
+        currentCoroutineContext().ensureActive()
         // Mark the track under recovery so a same-track reload's onReady doesn't refill the budget.
+        // A cancelled recovery leaves its count behind, and that count is not this track's.
+        if (recoveringUri != failedUri) playbackErrorRetries = 0
         recoveringUri = failedUri
         if (playbackErrorRetries >= MAX_PLAYBACK_ERROR_RETRIES) {
             // Every mirror we tried still failed — the track is genuinely unplayable right now. Don't
@@ -2008,10 +2028,13 @@ class PlaybackViewModel(
             if (pc != null) {
                 LokiLogger.w(TAG, "All CDN mirrors failed for $failedUri — skipping to next track")
                 try {
-                    pc.localNext()
+                    // The skip publishes its own track change, which cancels this recovery mid-advance.
+                    withContext(NonCancellable) { pc.localNext() }
+                    currentCoroutineContext().ensureActive()
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
+                    currentCoroutineContext().ensureActive()
                     LokiLogger.e(TAG, "skip-on-exhaustion failed: ${e.message}")
                     fallbackResume()
                 }
@@ -2025,7 +2048,7 @@ class PlaybackViewModel(
         delay(400L * attempt) // brief backoff so a transient license throttle can clear
         LokiLogger.i(TAG, "Auto-recovering $failedUri @${positionMs}ms (attempt $attempt/$MAX_PLAYBACK_ERROR_RETRIES)")
         val recovered = try {
-            reloadFailedTrack(failedUri, positionMs)
+            reloadFailedTrack(failedUri, failedTrack, positionMs)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -2034,7 +2057,7 @@ class PlaybackViewModel(
         }
         // The re-resolve couldn't produce audio (missing resolver/file id, or it threw) — retry within
         // budget; when the budget is spent the guard above hands back to Spfy.
-        if (!recovered) recoverFromPlaybackError(failedUri, positionMs)
+        if (!recovered) recoverFromPlaybackError(failedUri, positionMs, failedTrack)
     }
 
     /**
@@ -2042,8 +2065,7 @@ class PlaybackViewModel(
      * (rather than throwing) when it can't produce audio — no resolver, or no file id for a hosted item
      * — so the caller can retry within budget. A network/license throw from the resolver propagates.
      */
-    private suspend fun reloadFailedTrack(failedUri: String, positionMs: Long): Boolean {
-        val track = _playback.value.track
+    private suspend fun reloadFailedTrack(failedUri: String, track: TrackInfo?, positionMs: Long): Boolean {
         val title = track?.name?.ifBlank { "Unknown" } ?: "Unknown"
         val artist = track?.artist?.ifBlank { "Unknown" } ?: "Unknown"
         val art = normalizeSpfyImageUrl(track?.albumArt)
@@ -2057,8 +2079,8 @@ class PlaybackViewModel(
                     externalUrl, title, artist, art,
                     startPlaying = true, headers = emptyMap(), startPositionMs = positionMs
                 )
+                commitStream(failedUri, "Podcast (RSS)")
             }
-            commitStream(failedUri, "Podcast (RSS)")
             LokiLogger.i(TAG, "Auto-recovered external episode $failedUri @${positionMs}ms")
             return true
         }
@@ -2074,6 +2096,8 @@ class PlaybackViewModel(
         // Rotate to a DIFFERENT CDN mirror each retry (mirror index = attempt count). storage-resolve
         // returns several edges; retrying the same dead one is what left a bad track stuck in silence.
         val stream = resolver.resolveForFileId(fileId, mirrorIndex = playbackErrorRetries)
+        // The resolve may not honour cancellation; a recovery the app moved past must not load.
+        currentCoroutineContext().ensureActive()
         withContext(Dispatchers.Main) { MusicPlaybackService.instance?.stop() }
         playUrlAt = System.currentTimeMillis()
         withContext(Dispatchers.Main) {
@@ -2081,8 +2105,10 @@ class PlaybackViewModel(
                 stream.cdnUrl, stream.certificate, title, artist, art,
                 startPlaying = true, startPositionMs = positionMs, pssh = stream.pssh,
             )
+            // Committed with the load, on the thread that handles a transfer away: a cancel between
+            // the two would leave audio that no state push stops, because nothing claims the stream.
+            commitStream(failedUri, SPFY_CDN_PROVIDER)
         }
-        commitStream(failedUri, SPFY_CDN_PROVIDER)
         LokiLogger.i(TAG, "Auto-recovered $failedUri via mirror #$playbackErrorRetries at ${positionMs}ms")
         return true
     }
@@ -2456,6 +2482,9 @@ class PlaybackViewModel(
     /** [wholeContext]: play the list as the web player's play button does, naming no track, so the session's shuffle picks (#262). */
     internal suspend fun startUserPlayback(track: TrackInfo, contextUri: String?, trackIndex: Int? = null, wholeContext: Boolean = false) {
         preload.cancel()
+        // A re-tap of the recovering track gets no track change to load it, so its recovery carries
+        // on. Playing a whole list names no track; the track change it causes decides.
+        if (!wholeContext) cancelRecoveryOfAnotherTrack(track.uri)
         if (track.uri.startsWith(LocalFiles.URI_PREFIX)) {
             startLocalPlayback(track)
             return
@@ -3062,9 +3091,12 @@ class PlaybackViewModel(
             // throttled license endpoint), so we retry rather than going silent until the user taps.
             val failedUri = currentStreamUri
             val failedPos = _playback.value.positionMs
+            val failedTrack = _playback.value.track
             LokiLogger.e(TAG, "ExoPlayer error: $errorCode on ${failedUri ?: "?"} @${failedPos}ms — attempting auto-recovery")
             clearStream()
-            viewModelScope.launch(Dispatchers.IO) { recoverFromPlaybackError(failedUri, failedPos) }
+            recovery?.second?.cancel()
+            val job = viewModelScope.launch(Dispatchers.IO) { recoverFromPlaybackError(failedUri, failedPos, failedTrack) }
+            recovery = failedUri to job
         }
         svc.onPlaybackEnded = onEnded@{
             // The YouTube copy ending is no reason to advance anything on Spfy; the jam's next track
@@ -3361,6 +3393,7 @@ class PlaybackViewModel(
             ),
             currentFileId = fileId,
         )
+        recovery?.second?.cancel()
         resolveJob?.cancel()
         resolveJob = viewModelScope.launch(Dispatchers.IO) { resolveAndPlay(event) }
     }
@@ -3506,7 +3539,7 @@ class PlaybackViewModel(
             }
             LokiLogger.w(TAG, "Spfy CDN failed for $trackUri: ${e.message} — recovering")
             isStreamLoading.value = false
-            recoverFromPlaybackError(trackUri, 0L)
+            recoverFromPlaybackError(trackUri, 0L, TrackInfo(uri = trackUri, name = title, artist = artist, albumArt = art))
             return true
         }
     }

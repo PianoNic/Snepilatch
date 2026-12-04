@@ -998,7 +998,7 @@ class PlaybackViewModel(
 
         pc.onTrackChange { event -> if (!engineOwnsPlayback && !RelayJam.remoteOnly) handleTrackChange(event) }
 
-        pc.onPlay { state -> if (!engineOwnsPlayback && !RelayJam.remoteOnly) handleRemotePlay(state.position_as_of_timestamp) }
+        pc.onPlay { state -> if (!engineOwnsPlayback && !RelayJam.remoteOnly) handleRemotePlay(state.position_as_of_timestamp, state.is_active_device) }
 
         pc.onPause { state -> if (!engineOwnsPlayback && !RelayJam.remoteOnly) handleRemotePause(state.position_as_of_timestamp) }
 
@@ -1105,7 +1105,7 @@ class PlaybackViewModel(
      * other device). Public for unit tests so they can fire the event without
      * needing a real PlayerConnect.
      */
-    internal fun handleRemotePlay(positionMs: Long) {
+    internal fun handleRemotePlay(positionMs: Long, forThisDevice: Boolean = true) {
         // Listening along to a jam: the engine follows the jam's play itself, from its own audio.
         if (JamListenAlong.active.value) return
         // Another device playing is no reason to start the track preloaded here.
@@ -1113,6 +1113,7 @@ class PlaybackViewModel(
             LokiLogger.i(TAG, "Spfy: play at ${positionMs}ms")
             MusicPlaybackService.instance?.syncPlay(positionMs)
         } else if (isStreaming.value && _playback.value.isPaused) {
+            if (forThisDevice && MusicPlaybackService.instance == null) return resumeWithoutService(positionMs)
             LokiLogger.i(TAG, "Remote play while streaming: resuming ExoPlayer")
             MusicPlaybackService.instance?.syncPlay(_playback.value.positionMs)
             _playback.value = _playback.value.copy(isPlaying = true, isPaused = false)
@@ -1587,7 +1588,7 @@ class PlaybackViewModel(
         lastContextUri = contextUri
     }
 
-    private fun startPositionTicker() = positionInterpolator.start()
+    internal fun startPositionTicker() = positionInterpolator.start()
     internal fun stopPositionTicker() = positionInterpolator.stop()
 
     /**
@@ -2081,7 +2082,7 @@ class PlaybackViewModel(
      * (rather than throwing) when it can't produce audio — no resolver, or no file id for a hosted item
      * — so the caller can retry within budget. A network/license throw from the resolver propagates.
      */
-    private suspend fun reloadFailedTrack(failedUri: String, track: TrackInfo?, positionMs: Long): Boolean {
+    internal suspend fun reloadFailedTrack(failedUri: String, track: TrackInfo?, positionMs: Long): Boolean {
         val title = track?.name?.ifBlank { "Unknown" } ?: "Unknown"
         val artist = track?.artist?.ifBlank { "Unknown" } ?: "Unknown"
         val art = normalizeSpfyImageUrl(track?.albumArt)

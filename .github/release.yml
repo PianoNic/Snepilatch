@@ -1,0 +1,22 @@
+# Sections for GitHub's generated notes, which nightly.yml asks for with --generate-notes.
+# Mirrors .github/release-drafter.yml, so a nightly groups its changes the way the draft does.
+changelog:
+  exclude:
+    labels:
+      - skip-changelog
+  categories:
+    - title: 🚀 Features
+      labels:
+        - feature
+    - title: ✨ Enhancements
+      labels:
+        - enhancement
+    - title: 🛠️ Refactors
+      labels:
+        - refactor
+    - title: 🐛 Bug Fixes
+      labels:
+        - bug
+    - title: Other Changes
+      labels:
+        - "*"

@@ -24,6 +24,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import kotlinx.coroutines.delay
 
 /**
  * Fluid, flowing album-art background for the full-screen player — a native AGSL port of spicy-lyrics'
@@ -32,7 +33,7 @@ import coil.compose.AsyncImage
  *   2. BLUR  — a heavy blur that melts the warped art into flowing colour blobs (Kawarp runs 8 Kawase
  *              passes at 128px; we use a large native RenderEffect blur to the same end).
  *   3. GRADE — un-scale, vignette, saturation boost (1.5) and temporal dithering.
- * The warp clock runs (throttled to ~30fps) while playing and stops entirely when paused. Android 13+ (RuntimeShader);
+ * The warp clock runs (throttled to ~15fps) while playing and stops entirely when paused. Android 13+ (RuntimeShader);
  * older devices fall back to a static blurred cover.
  */
 @Composable
@@ -87,21 +88,15 @@ private fun KawarpBackground(
         // rebuilds a 3-effect native RenderEffect chain on every read of time) stops invalidating.
         // The effect is keyed on isPlaying, so it restarts cleanly on resume.
         if (!isPlaying) return@LaunchedEffect
-        var last = 0L
-        var acc = 0f
+        var last = withFrameNanos { it }
         while (true) {
+            // Step ~15fps, not every 120Hz vsync: the warp drifts slowly enough that more is not
+            // visible, and this is the single most expensive thing on the screen (#858). Wait with
+            // delay rather than skipping frames, since each withFrameNanos itself schedules a frame
+            // and so held the app at the panel's full rate (see rememberSmoothPositionMs).
+            delay(WARP_TICK_MS)
             val frame = withFrameNanos { it }
-            if (last != 0L) {
-                acc += (frame - last) / 1_000_000_000f
-                // Throttle to ~15fps: only advance the clock (and thus invalidate the warp/blur/grade
-                // rebuild) once that much real time has accumulated, instead of every 120Hz vsync.
-                // The warp drifts slowly enough that halving the old 30 is not visible, and this is
-                // the single most expensive thing on the screen (#858).
-                if (acc >= WARP_TICK_SECONDS) {
-                    time.floatValue += acc
-                    acc = 0f
-                }
-            }
+            time.floatValue += (frame - last) / 1_000_000_000f
             last = frame
         }
     }
@@ -179,8 +174,8 @@ private fun WarpedLayer(
 /** How many times smaller than the screen the backdrop is rendered before being scaled back up. */
 private const val DOWNSCALE = 4
 
-/** How much real time passes between warp steps, in seconds (~15fps). */
-private const val WARP_TICK_SECONDS = 0.066f
+/** How much real time passes between warp steps, in ms (~15fps). */
+private const val WARP_TICK_MS = 66L
 
 // Kawarp static-mode options (spicy-lyrics KawarpOptionsStatic): warpIntensity 1, saturation 1.5,
 // dithering 0.008, scale 1. Kawarp blurs 8 Kawase passes at 128px; a wide native blur matches the look.

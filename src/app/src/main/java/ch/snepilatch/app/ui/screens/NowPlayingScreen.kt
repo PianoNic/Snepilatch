@@ -2,6 +2,10 @@
 
 package ch.snepilatch.app.ui.screens
 
+import ch.snepilatch.app.viewmodel.showPlaylistPickerForTrack
+import ch.snepilatch.app.viewmodel.openArtistFromCurrentTrack
+import ch.snepilatch.app.viewmodel.navigateToContext
+import ch.snepilatch.app.viewmodel.openAlbumFromCurrentTrack
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.ExperimentalFoundationApi

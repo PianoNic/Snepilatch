@@ -158,10 +158,11 @@ object OfflinePlayer {
     /** Pause or resume what is loaded; ExoPlayer keeps the position. */
     suspend fun togglePlayPause() {
         val s = _state.value ?: return
-        withContext(Dispatchers.Main) {
-            val svc = service() ?: return@withContext
-            if (s.isPlaying) svc.syncPause() else svc.syncPlay(svc.getCurrentPosition())
+        val svc = withContext(Dispatchers.Main) {
+            service()?.also { if (s.isPlaying) it.syncPause() else it.syncPlay(it.getCurrentPosition()) }
         }
+        // A resume needs a service to play on; without one the state would show playing in silence (#1190).
+        if (svc == null && !s.isPlaying) return
         _state.update { it?.copy(isPlaying = !s.isPlaying) }
     }
 

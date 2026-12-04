@@ -42,7 +42,7 @@ object JamHolder {
         if (inviteLinks.value?.joinSessionToken == token) return
         val links = Jam(sess).inviteLinks(token)
         if (links.share == null && links.qr == null) {
-            LokiLogger.w(TAG, "No short invite links for $token, sharing the long link")
+            LokiLogger.w(TAG, "No short invite links for ${LogRedact.token(token)}, sharing the long link")
             return
         }
         inviteLinks.value = InviteLinksFor(token, links)
@@ -115,7 +115,7 @@ object JamHolder {
         val wanted = pending.value ?: return FAILED
         val joined = Jam(sess).joinFromLink(wanted.link, listen, SessionHolder.player?.ourDeviceId())
         if (joined == null) {
-            LokiLogger.w(TAG, "Jam join failed for ${wanted.link} (listen=$listen)")
+            LokiLogger.w(TAG, "Jam join failed for ${LogRedact.token(wanted.link)} (listen=$listen)")
             return FAILED
         }
         pending.value = null

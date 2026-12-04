@@ -5,6 +5,7 @@ import android.os.Build
 import ch.snepilatch.app.R
 import ch.snepilatch.app.logic.shared.AppSettings
 import ch.snepilatch.app.logic.shared.JamHolder
+import ch.snepilatch.app.logic.shared.LogRedact
 import ch.snepilatch.app.logic.shared.LokiLogger
 import ch.snepilatch.app.logic.shared.SessionHolder
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
@@ -287,7 +288,7 @@ object RelayJam {
             ended()
             return
         }
-        LokiLogger.i(TAG, "Relay jam ${relaySession.joinToken}: ${relaySession.members.size} members, host=${relaySession.isOwner}")
+        LokiLogger.i(TAG, "Relay jam ${LogRedact.token(relaySession.joinToken)}: ${relaySession.members.size} members, host=${relaySession.isOwner}")
         rememberInJam(true)
         // isListening tells the jam pill whether this phone plays the jam or only controls it.
         JamHolder.session.value = RelayJamMapper.toJamSession(relaySession).copy(isListening = relaySession.isOwner || listening)

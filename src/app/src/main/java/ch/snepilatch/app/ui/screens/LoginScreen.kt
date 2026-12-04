@@ -1,5 +1,6 @@
 package ch.snepilatch.app.ui.screens
 
+import ch.snepilatch.app.BuildConfig
 import ch.snepilatch.app.R
 import ch.snepilatch.app.ui.theme.SnepilatchBlack
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
@@ -37,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import ch.snepilatch.app.logic.shared.LogRedact
 import ch.snepilatch.app.logic.shared.LokiLogger
 import ch.snepilatch.app.logic.shared.WEB_PLAYER_ORIGIN
 import ch.snepilatch.app.logic.shared.isLoginFinishedUrl
@@ -87,11 +89,12 @@ fun SpfyLoginScreen(vm: PlaybackViewModel) {
                     // says about itself instead of guessing at it from a screenshot.
                     webChromeClient = object : WebChromeClient() {
                         override fun onConsoleMessage(message: ConsoleMessage?): Boolean {
-                            if (message != null) {
+                            // Debug builds only: a sign-in page's console can echo what was typed into it (#1205).
+                            if (message != null && BuildConfig.DEBUG) {
                                 LokiLogger.i(
                                     "Login",
                                     "console ${message.messageLevel()}: ${message.message()}" +
-                                        " (${message.sourceId()}:${message.lineNumber()})"
+                                        " (${LogRedact.url(message.sourceId())}:${message.lineNumber()})"
                                 )
                             }
                             return true
@@ -107,7 +110,7 @@ fun SpfyLoginScreen(vm: PlaybackViewModel) {
                             LokiLogger.w(
                                 "Login",
                                 "load error ${error?.errorCode} ${error?.description}" +
-                                    " for ${request?.url} main=${request?.isForMainFrame}"
+                                    " for ${LogRedact.url(request?.url?.toString())} main=${request?.isForMainFrame}"
                             )
                         }
 
@@ -119,14 +122,14 @@ fun SpfyLoginScreen(vm: PlaybackViewModel) {
                             super.onReceivedHttpError(view, request, response)
                             LokiLogger.w(
                                 "Login",
-                                "http ${response?.statusCode} for ${request?.url}" +
+                                "http ${response?.statusCode} for ${LogRedact.url(request?.url?.toString())}" +
                                     " main=${request?.isForMainFrame}"
                             )
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                             super.onPageFinished(view, url)
-                            LokiLogger.i("Login", "page finished: $url")
+                            LokiLogger.i("Login", "page finished: ${LogRedact.url(url)}")
                             // The page hangs its layout off an absolutely positioned <main> whose
                             // height resolves against a containing block that collapses to nothing
                             // here, leaving it 48px tall with overflow:auto — so it clips a correctly

@@ -4,6 +4,7 @@ import ch.snepilatch.app.R
 import ch.snepilatch.app.logic.relay.RelayJam
 import ch.snepilatch.app.logic.shared.AppMessages
 import ch.snepilatch.app.logic.shared.JamHolder
+import ch.snepilatch.app.logic.shared.LogRedact
 import ch.snepilatch.app.logic.shared.LokiLogger
 import ch.snepilatch.app.logic.shared.SessionHolder
 import ch.snepilatch.app.logic.shared.launchWith
@@ -30,7 +31,7 @@ fun PlaybackViewModel.handleDeepLink(uri: android.net.Uri) {
         sessionLaunch("expandShortLink") { sess ->
             val long = ShortLink.expand(sess, uri.toString())
             if (long == null) {
-                LokiLogger.w(TAG, "Short link did not resolve: $uri")
+                LokiLogger.w(TAG, "Short link did not resolve: ${LogRedact.token(uri.toString())}")
                 return@sessionLaunch
             }
             withContext(Dispatchers.Main) { handleDeepLink(android.net.Uri.parse(long)) }
@@ -43,7 +44,7 @@ fun PlaybackViewModel.handleDeepLink(uri: android.net.Uri) {
     val id = segments[1]
     if (id.isBlank()) return
 
-    LokiLogger.i(TAG, "Deep link: type=$type id=$id")
+    LokiLogger.i(TAG, "Deep link: type=$type id=${if (type == "jam" || type == "socialsession") LogRedact.token(id) else id}")
 
     when (type) {
         "track" -> DetailRoutes.openAlbumForTrack("spotify:track:$id")
@@ -62,14 +63,14 @@ fun PlaybackViewModel.handleDeepLink(uri: android.net.Uri) {
         // Looked up only, as for a Spfy jam: the join sheet asks how to take part.
         "jam" -> sessionLaunch("previewRelayJam") {
             RelayJam.preview(id)?.let {
-                LokiLogger.w(TAG, "Relay jam $id not opened: $it")
+                LokiLogger.w(TAG, "Relay jam ${LogRedact.token(id)} not opened: $it")
                 AppMessages.show(R.string.jam_link_not_opened)
             }
         }
         "socialsession" -> sessionLaunch("joinJam") { sess ->
             // Looked up only; the join sheet asks how to take part before anything is joined.
             JamHolder.preview(sess, uri.toString())?.let {
-                LokiLogger.w(TAG, "Jam link $id not opened: $it")
+                LokiLogger.w(TAG, "Jam link ${LogRedact.token(id)} not opened: $it")
                 AppMessages.show(R.string.jam_link_not_opened)
             }
         }

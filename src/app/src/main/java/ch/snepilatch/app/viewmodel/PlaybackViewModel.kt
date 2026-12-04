@@ -147,6 +147,10 @@ class PlaybackViewModel(
             override fun removeEldestEntry(eldest: Map.Entry<String, String>) = size > 32
         }
     )
+
+    /** The engine Kotify reports from; its end is ExoPlayer's (#713). */
+    @Volatile internal var exoClockEngine: ch.snepilatch.app.logic.playback.ExoClockEngine? = null
+
     internal var currentStreamUri: String? = null // internal so tests can stand in a committed stream
 
     // Eternal InfiniPlay: fetches the current track's audio-analysis, builds a beat-similarity graph, and
@@ -764,7 +768,7 @@ class PlaybackViewModel(
                 }
 
                 val phoneName = android.os.Build.MODEL
-                val pc = PlayerConnect(sess, deviceName = phoneName)
+                val pc = PlayerConnect(sess, deviceName = phoneName, playbackEngine = newExoClockEngine())
 
                 // Same device id as last launch, so this registration replaces the one the previous
                 // process could not remove when it was killed (see AppSettings.persistedDeviceId).
@@ -3022,6 +3026,9 @@ class PlaybackViewModel(
                 return@onEnded
             }
             if (maybeLoopRepeatTrack()) return@onEnded
+            // Kotify's track: its advance runs now, from the audio's real end (#713). The grace below stays
+            // as the fallback for an advance that does not land.
+            if (exoClockEngine?.ended() == true) LokiLogger.i(TAG, "ExoPlayer ended Kotify's track: advancing")
             // Snapshot the URI that JUST ended. If a new track gets loaded
             // (currentStreamUri changes) before our timer fires, Spfy
             // already auto-advanced naturally — do NOT force-skip, that would

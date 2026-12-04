@@ -53,7 +53,7 @@ fun QueueSheet(vm: PlaybackViewModel) {
     val queue by vm.queue.collectAsState()
     val queuedCount by vm.queuedCount.collectAsState()
     val offline by vm.isOffline.collectAsState()
-    val playback by vm.playback.collectAsState()
+    val currentTrack by vm.currentTrack.collectAsState()
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),
@@ -94,13 +94,13 @@ fun QueueSheet(vm: PlaybackViewModel) {
                 modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp)
             )
 
-            if (queue.isEmpty() && playback.track == null) {
+            if (queue.isEmpty() && currentTrack == null) {
                 Box(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                     Text(stringResource(R.string.queue_empty), color = SnepilatchLightGray, fontSize = 16.sp)
                 }
                 return@Column
             }
-            QueueList(vm, playback.track, queue, queuedCount, !offline, Modifier.weight(1f))
+            QueueList(vm, currentTrack, queue, queuedCount, !offline, Modifier.weight(1f))
         }
     }
 }

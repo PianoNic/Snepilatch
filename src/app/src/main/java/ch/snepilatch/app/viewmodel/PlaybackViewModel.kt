@@ -119,7 +119,7 @@ class PlaybackViewModel(
 
     /** A local file is playing (#1070): the offline engine has it while the network is fine. */
     val localPlayback = MutableStateFlow(false)
-    private val engineOwnsPlayback get() = isOffline.value || localPlayback.value
+    internal val engineOwnsPlayback get() = isOffline.value || localPlayback.value
     val initError = MutableStateFlow<UiMessage?>(null)
     val rateLimitCooldown = MutableStateFlow(false)
     val cooldownSeconds = MutableStateFlow(0)
@@ -1224,7 +1224,7 @@ class PlaybackViewModel(
      * Used by transport commands (shuffle, repeat, volume, ...) that don't
      * need to touch the session object directly.
      */
-    private fun launchWithPlayer(tag: String, block: suspend (PlayerConnect) -> Unit): Job =
+    internal fun launchWithPlayer(tag: String, block: suspend (PlayerConnect) -> Unit): Job =
         launchWith(TAG, tag, { player }, block = block)
 
     fun showLogin() { needsLogin.value = true }
@@ -1575,7 +1575,7 @@ class PlaybackViewModel(
     }
 
     private fun startPositionTicker() = positionInterpolator.start()
-    private fun stopPositionTicker() = positionInterpolator.stop()
+    internal fun stopPositionTicker() = positionInterpolator.stop()
 
     /**
      * While the infiniPlay owns playback, force the Spfy Connect session to repeat the current track so
@@ -2933,36 +2933,8 @@ class PlaybackViewModel(
         wirePlaybackLifecycleCallbacks(svc)
     }
 
-    /**
-     * Audio focus moved, so report it to Spfy — and *only* report it.
-     *
-     * Both directions deliberately leave [_playback] and ExoPlayer alone, because the echo does that
-     * work already: Spfy pushes the new state straight back, and [handleRemotePause]/[handleRemotePlay]
-     * are what pause and resume the local player. Two earlier attempts got this wrong from opposite
-     * sides. Driving the local player from here re-requested audio focus and took it back off the app
-     * that had asked for it. Then merely pre-setting `isPaused = false` here was just as bad: the echo
-     * arrives, [handleRemotePlay] finds the flag already cleared, its `isPaused` guard fails and the
-     * audio never restarts — Spfy shows playing while the phone stays silent.
-     *
-     * Internal for the test rig.
-     */
-    private var pausedByFocusLoss = false
-
-    internal fun handleAudioFocusPaused() {
-        if (!isStreaming.value) return
-        // Decided per loss: a permanent loss or an unplugged headphone never sees a regain, so a
-        // value left over from one of those must not speak for the next loss.
-        pausedByFocusLoss = !_playback.value.isPaused
-        if (!pausedByFocusLoss) return
-        launchWithPlayer("focusPaused") { p -> p.localPause(_playback.value.positionMs) }
-    }
-
-    /** Only a focus loss that paused us may resume us; a pause the user chose stays. */
-    internal fun handleAudioFocusResumed() {
-        if (!isStreaming.value || !pausedByFocusLoss) return
-        pausedByFocusLoss = false
-        launchWithPlayer("focusResumed") { p -> p.localResume(_playback.value.positionMs) }
-    }
+    /** Set by a focus loss that paused us, the only pause a regain may lift; see [handleAudioFocusPaused]. */
+    internal var pausedByFocusLoss = false
 
     /** Play / pause / skip / seek — forwarded through KotifyClient's local-device transport (uncapped). */
     private fun wireTransportCallbacks(svc: MusicPlaybackService) {
@@ -2970,7 +2942,7 @@ class PlaybackViewModel(
         // own change) would otherwise flip the state back, and in a relay jam that flip reaches the host.
         svc.onPlay = { resumePlayback() }
         svc.onPause = { pausePlayback() }
-        svc.onAudioFocusPaused = { handleAudioFocusPaused() }
+        svc.onAudioFocusPaused = { handleAudioFocusPaused(it) }
         svc.onAudioFocusResumed = { handleAudioFocusResumed() }
         // Same functions the on-screen buttons call, so a remote device gets its commands here too.
         svc.onSkipNext = { skipNext() }

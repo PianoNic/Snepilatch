@@ -35,7 +35,7 @@ class AudioFocusReportOnlyTest {
     fun focusLoss_reportsPauseAndLeavesTheLocalPlayerAlone() {
         rig.seedStreaming(positionMs = 30_000)
 
-        rig.vm.handleAudioFocusPaused()
+        rig.vm.handleAudioFocusPaused(permanent = false)
 
         coVerify(exactly = 1) { rig.player.localPause(30_000) }
         verify(exactly = 0) { rig.service.syncPause() }
@@ -45,7 +45,7 @@ class AudioFocusReportOnlyTest {
     @Test
     fun focusRegain_reportsResumeAndLeavesTheLocalPlayerAlone() {
         rig.seedStreaming(positionMs = 30_000)
-        rig.vm.handleAudioFocusPaused()
+        rig.vm.handleAudioFocusPaused(permanent = false)
         rig.vm.handleRemotePause(30_000) // the echo of that report
 
         rig.vm.handleAudioFocusResumed()
@@ -59,7 +59,7 @@ class AudioFocusReportOnlyTest {
     fun focusRegain_afterAManualPause_doesNotResume() {
         rig.seedStreaming(positionMs = 30_000, isPaused = true)
 
-        rig.vm.handleAudioFocusPaused()
+        rig.vm.handleAudioFocusPaused(permanent = false)
         rig.vm.handleAudioFocusResumed()
 
         coVerify(exactly = 0) { rig.player.localResume(any()) }
@@ -73,12 +73,12 @@ class AudioFocusReportOnlyTest {
     @Test
     fun focusRegain_afterAManualPauseThatFollowedAnUnregainedLoss_doesNotResume() {
         rig.seedStreaming(positionMs = 30_000)
-        rig.vm.handleAudioFocusPaused()
+        rig.vm.handleAudioFocusPaused(permanent = true)
         coVerify(timeout = 1_000, exactly = 1) { rig.player.localPause(30_000) }
 
         rig.vm.handleRemotePlay(30_000) // the user presses play
         rig.vm.handleRemotePause(30_000) // and later pause
-        rig.vm.handleAudioFocusPaused() // the call
+        rig.vm.handleAudioFocusPaused(permanent = false) // the call
         rig.vm.handleAudioFocusResumed() // hang-up
 
         coVerify(exactly = 0) { rig.player.localResume(any()) }
@@ -110,7 +110,7 @@ class AudioFocusReportOnlyTest {
     @Test
     fun focusCallbacksAreInertWhenNotStreaming() {
         rig.vm.handleAudioFocusResumed()
-        rig.vm.handleAudioFocusPaused()
+        rig.vm.handleAudioFocusPaused(permanent = false)
 
         coVerify(exactly = 0) { rig.player.localResume(any()) }
         coVerify(exactly = 0) { rig.player.localPause(any()) }

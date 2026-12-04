@@ -186,7 +186,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
      * took focus straight back off whatever app had asked for it. All that is left for us is the
      * report, because Spfy's cloud clock keeps advancing while our audio is muted.
      */
-    var onAudioFocusPaused: (() -> Unit)? = null
+    var onAudioFocusPaused: ((permanent: Boolean) -> Unit)? = null
     var onAudioFocusResumed: (() -> Unit)? = null
 
     // Notification custom button state
@@ -357,7 +357,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
                     reason == Player.PLAY_WHEN_READY_CHANGE_REASON_AUDIO_BECOMING_NOISY
                 if (!playWhenReady && lostOutput) {
                     LokiLogger.i(TAG, "Focus lost or output disconnected — reporting pause to Spfy")
-                    onAudioFocusPaused?.invoke()
+                    onAudioFocusPaused?.invoke(true)
                 }
             }
 
@@ -376,7 +376,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             override fun onPlaybackSuppressionReasonChanged(playbackSuppressionReason: Int) {
                 if (playbackSuppressionReason == Player.PLAYBACK_SUPPRESSION_REASON_TRANSIENT_AUDIO_FOCUS_LOSS) {
                     LokiLogger.i(TAG, "Transient focus loss — reporting pause to Spfy")
-                    onAudioFocusPaused?.invoke()
+                    onAudioFocusPaused?.invoke(false)
                 } else if (player.playWhenReady) {
                     LokiLogger.i(TAG, "Playback no longer suppressed — reporting play to Spfy")
                     onAudioFocusResumed?.invoke()

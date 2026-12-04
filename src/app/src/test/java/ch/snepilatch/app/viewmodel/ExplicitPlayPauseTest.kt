@@ -5,6 +5,8 @@ import io.mockk.excludeRecords
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.runBlocking
 import org.junit.After
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
@@ -68,5 +70,17 @@ class ExplicitPlayPauseTest {
         rig.vm.resumePlayback()
         runBlocking { rig.vm.awaitCommandForTest() }
         coVerify(exactly = 1) { rig.player.resume() }
+    }
+
+    /** A local pause stops the progress bar at once, without waiting for a state push (#1157). */
+    @Test
+    fun localPauseWhileStreaming_stopsPlaying() {
+        rig.vm.setForeignDeviceActiveForTest(false)
+        rig.seedStreaming(positionMs = 42_000)
+        rig.vm.pausePlayback()
+        runBlocking { rig.vm.awaitCommandForTest() }
+        assertFalse(rig.vm.playback.value.isPlaying)
+        assertTrue(rig.vm.playback.value.isPaused)
+        coVerify(exactly = 1) { rig.player.localPause(42_000) }
     }
 }

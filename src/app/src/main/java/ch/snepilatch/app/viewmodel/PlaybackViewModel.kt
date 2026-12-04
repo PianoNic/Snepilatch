@@ -1701,9 +1701,7 @@ class PlaybackViewModel(
                     if (canResumeLoaded) {
                         // Hot path: ExoPlayer is already loaded — flip the UI to playing
                         // and start audio locally + sync Spfy Connect.
-                        _playback.value = _playback.value.copy(isPlaying = true, isPaused = false)
-                        startPositionTicker()
-                        withContext(Dispatchers.Main) { MusicPlaybackService.instance?.syncPlay(_playback.value.positionMs) }
+                        playWarm()
                         // Local state report — never fails the way a command can, so no transfer/retry needed.
                         p.localResume(_playback.value.positionMs)
                     } else {
@@ -3152,7 +3150,9 @@ class PlaybackViewModel(
         // A track reached STATE_READY — maybe refill the transient-error retry budget.
         refillRetryBudgetOnReady(currentStreamUri)
 
-        if (coldStartPending) {
+        if (coldStartPending && MusicPlaybackService.instance?.playWhenReady() == false) {
+            resetColdStart() // paused while it loaded: silent, and Connect stays paused as the transfer left it
+        } else if (coldStartPending) {
             // Cold-start sync: ExoPlayer was loaded with startPositionMs and
             // playWhenReady=true, so by the time onReady fires audio is already
             // producing at the right position. We just need to:

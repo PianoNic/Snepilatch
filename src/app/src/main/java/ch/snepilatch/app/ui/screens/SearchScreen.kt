@@ -63,13 +63,17 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
@@ -129,6 +133,14 @@ fun SearchScreen(vm: PlaybackViewModel, searchVm: SearchViewModel = viewModel())
     val isSearching by searchVm.isSearching.collectAsState()
 
     val focusManager = LocalFocusManager.current
+    val keyboard = LocalSoftwareKeyboardController.current
+    val fieldFocus = remember { FocusRequester() }
+    LaunchedEffect(Unit) {
+        searchVm.focusRequests.collect {
+            fieldFocus.requestFocus()
+            keyboard?.show()
+        }
+    }
 
     Column(Modifier.fillMaxSize().padding(top = 12.dp)) {
         Text(
@@ -145,7 +157,8 @@ fun SearchScreen(vm: PlaybackViewModel, searchVm: SearchViewModel = viewModel())
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp)
-                .clip(RoundedCornerShape(8.dp)),
+                .clip(RoundedCornerShape(8.dp))
+                .focusRequester(fieldFocus),
             placeholder = {
                 Text(stringResource(R.string.search_field_placeholder), color = SnepilatchLightGray.copy(alpha = 0.7f))
             },

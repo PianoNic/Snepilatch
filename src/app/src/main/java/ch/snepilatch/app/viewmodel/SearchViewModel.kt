@@ -5,9 +5,11 @@ import kotify.api.song.SearchResult
 import kotify.api.song.SearchSuggestion
 import kotify.api.song.Song
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.receiveAsFlow
 import ch.snepilatch.app.logic.shared.SessionViewModel
 
 /**
@@ -40,6 +42,16 @@ class SearchViewModel : SessionViewModel("SearchVM") {
     val selectedFilter = MutableStateFlow(SearchFilter.ALL)
 
     enum class SearchFilter { ALL, ARTISTS, ALBUMS, SONGS, PLAYLISTS, PODCASTS, PROFILES }
+
+    // Conflated so a burst of taps focuses once, and a tap that lands before the screen
+    // starts collecting is still delivered.
+    private val _focusRequests = Channel<Unit>(Channel.CONFLATED)
+    val focusRequests = _focusRequests.receiveAsFlow()
+
+    /** Tapping the Search tab while already on it focuses the field. */
+    fun requestFocus() {
+        _focusRequests.trySend(Unit)
+    }
 
     private var suggestJob: Job? = null
     private var searchJob: Job? = null

@@ -233,7 +233,6 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         super.onCreate()
 
         createNotificationChannel()
-        deezerProxy.start()
         registerNetworkCallback()
         volumeObserver = PhoneVolume.observe(this, serviceScope)
 
@@ -675,7 +674,8 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         cacheKey: String? = null
     ) {
         knownKbps = null
-        LokiLogger.i(TAG, "Loading: $title by $artist -> ${url.take(80)} (play=$startPlaying, headers=${headers.keys}, pos=${startPositionMs}ms)")
+        val loggedUrl = DeezerDecryptProxy.loggable(url).take(80)
+        LokiLogger.i(TAG, "Loading: $title by $artist -> $loggedUrl (play=$startPlaying, headers=${headers.keys}, pos=${startPositionMs}ms)")
         val meta = beginLoad(title, artist, albumArtUrl)
 
         // Start audio IMMEDIATELY — don't wait for art

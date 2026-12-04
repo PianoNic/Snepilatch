@@ -2,7 +2,11 @@ package ch.snepilatch.app.logic.shared
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
+import android.content.pm.SigningInfo
 import android.net.Uri
+import android.os.Build
 import android.provider.Settings
 import android.util.Log
 import androidx.core.content.FileProvider
@@ -12,6 +16,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import java.io.File
+import java.net.URI
 
 data class UpdateInfo(
     val currentVersion: String,
@@ -38,6 +43,7 @@ object UpdateService {
     private const val GITHUB_API_URL =
         "https://api.github.com/repos/PianoNic/Snepilatch/releases"
     private const val DISMISSED_KEY = "dismissed_update_version"
+    private const val UPDATES_DIR = "updates"
 
     internal val client = OkHttpClient()
 
@@ -148,6 +154,10 @@ object UpdateService {
         url: String,
         onProgress: (Float) -> Unit
     ): File? = withContext(Dispatchers.IO) {
+        if (!isGithubDownload(url)) {
+            Log.w(TAG, "Update not downloaded: not a GitHub download")
+            return@withContext null
+        }
         try {
             val request = Request.Builder()
                 .url(url)
@@ -159,7 +169,7 @@ object UpdateService {
 
             val body = response.body ?: return@withContext null
             val totalBytes = body.contentLength()
-            val file = File(context.cacheDir, "snepilatch-update.apk")
+            val file = File(File(context.cacheDir, UPDATES_DIR).apply { mkdirs() }, "snepilatch-update.apk")
 
             file.outputStream().use { output ->
                 body.byteStream().use { input ->
@@ -183,12 +193,60 @@ object UpdateService {
                     }
                 }
             }
+            if (!isOwnBuild(context, file)) {
+                Log.w(TAG, "Downloaded update is not this app or not signed like it, deleted")
+                file.delete()
+                return@withContext null
+            }
             file
         } catch (e: Exception) {
             Log.e(TAG, "Download failed: ${e.message}")
             null
         }
     }
+
+    /** Release assets come from github.com over https; anything else is not downloaded (#1207). */
+    internal fun isGithubDownload(url: String): Boolean {
+        val uri = runCatching { URI(url) }.getOrNull() ?: return false
+        return uri.scheme == "https" && uri.host == "github.com"
+    }
+
+    /**
+     * The archive must be this app, and from Android 9 on signed with the same certificate, before
+     * the installer is opened (#1207). Android refuses another signer anyway; this keeps a foreign
+     * package, which would install as a new app, from ever reaching the prompt.
+     */
+    private fun isOwnBuild(context: Context, file: File): Boolean {
+        val pm = context.packageManager
+        val wantsSigners = Build.VERSION.SDK_INT >= Build.VERSION_CODES.P
+        val flags = if (wantsSigners) PackageManager.GET_SIGNING_CERTIFICATES else 0
+        val archive = pm.archiveInfo(file.path, flags) ?: return false
+        if (archive.packageName != context.packageName) return false
+        if (!wantsSigners) return true
+        val installed = pm.installedInfo(context.packageName, flags)
+        val theirs = signers(archive.signingInfo)
+        return theirs.isNotEmpty() && theirs == signers(installed.signingInfo)
+    }
+
+    private fun signers(info: SigningInfo?): Set<String> {
+        if (info == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return emptySet()
+        val certs = if (info.hasMultipleSigners()) info.apkContentsSigners else info.signingCertificateHistory
+        return certs.orEmpty().map { it.toCharsString() }.toSet()
+    }
+
+    private fun PackageManager.archiveInfo(path: String, flags: Int): PackageInfo? =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getPackageArchiveInfo(path, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            getPackageArchiveInfo(path, flags)
+        }
+
+    private fun PackageManager.installedInfo(name: String, flags: Int): PackageInfo =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            getPackageInfo(name, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            getPackageInfo(name, flags)
+        }
 
     /**
      * Returns false (and sends the user to the "install unknown apps" setting instead of

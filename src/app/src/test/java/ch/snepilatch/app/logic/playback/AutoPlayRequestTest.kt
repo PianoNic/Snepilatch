@@ -39,4 +39,13 @@ class AutoPlayRequestTest {
         request.offer()
         assertTrue(request.take(initialized = true))
     }
+
+    @Test
+    fun `only the ticket the receiver issued plays, and only once`() {
+        assertFalse(AutoPlayRequest.Ticket.redeem(null))
+        val ticket = AutoPlayRequest.Ticket.issue()
+        assertFalse(AutoPlayRequest.Ticket.redeem("true"))
+        assertTrue(AutoPlayRequest.Ticket.redeem(String(ticket.toCharArray())))
+        assertFalse(AutoPlayRequest.Ticket.redeem(ticket))
+    }
 }

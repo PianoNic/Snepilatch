@@ -174,6 +174,8 @@ jobs:
           description = re.sub(r"^## What's Changed\n*", '', description, flags=re.MULTILINE)
           description = re.sub(r'\*\*Full Changelog[:\*].*', '', description, flags=re.DOTALL)
           description = re.sub(r'📝 \*\*Note:\*\*.*\n*', '', description)
+          # GitHub hides HTML comments, such as the one naming .github/release.yml; Discord shows them.
+          description = re.sub(r'<!--.*?-->\n*', '', description, flags=re.DOTALL)
 
           # GitHub's generated notes end every line with a bare pull request url, which in
           # an embed means each entry is mostly url. Mask them as #number pointing at the

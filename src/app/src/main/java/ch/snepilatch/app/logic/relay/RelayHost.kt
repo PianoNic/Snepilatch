@@ -74,7 +74,8 @@ class RelayHost(
             RelayCommand.NEXT -> player.next()
             RelayCommand.PREVIOUS -> player.previous()
             RelayCommand.SEEK -> command.positionMs?.let { player.seek(it) }
-            RelayCommand.PLAY -> command.uri?.let { player.play(it, command.contextUri) }
+            // The guest's Liked Songs would start the host's own; a guest's local file is not on this phone.
+            RelayCommand.PLAY -> command.uri?.takeUnless(::isLocalFile)?.let { player.play(it, sharedContext(command.contextUri)) }
             RelayCommand.ADD_TO_QUEUE -> command.uri?.let { player.enqueue(it) }
             else -> LokiLogger.i(TAG, "Guest command ${command.kind} is not handled yet")
         }

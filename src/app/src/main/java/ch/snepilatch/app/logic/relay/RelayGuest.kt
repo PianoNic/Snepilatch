@@ -22,6 +22,8 @@ class RelayGuest(
     private val scope: CoroutineScope,
     private val player: RelayHostPlayer,
     private val serverNow: () -> Long,
+    /** False while the relay is down: the host playback held then is stale, and the welcome brings a fresh one. */
+    private val connected: () -> Boolean = { true },
     private val applying: (Boolean) -> Unit = {},
 ) {
     private val lock = Mutex()
@@ -108,6 +110,8 @@ class RelayGuest(
     }
 
     suspend fun reconcile() = lock.withLock {
+        // Correcting toward a host state from before the drop undid the guest's own pause (#1186).
+        if (!connected()) return@withLock
         val target = host ?: return@withLock
         val trackUri = target.trackUri ?: return@withLock
         val now = serverNow()

@@ -1,5 +1,7 @@
 package ch.snepilatch.app.ui.shared
 
+import ch.snepilatch.app.viewmodel.likeSong
+import ch.snepilatch.app.viewmodel.showPlaylistPickerForTrack
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.PlaylistAdd
 import androidx.compose.material.icons.automirrored.rounded.QueueMusic

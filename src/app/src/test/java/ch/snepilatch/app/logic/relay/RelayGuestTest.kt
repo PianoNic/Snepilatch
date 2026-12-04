@@ -60,6 +60,28 @@ class RelayGuestTest {
         RelayGuest(backgroundScope, player, { currentTime }) { player.applying = it }.also { it.start() }
 
     @Test
+    fun whileTheRelayIsDown_theGuestsOwnPauseIsKept() = runTest {
+        // #1186: the 5 s check resumed toward the host state held from before the drop.
+        val player = FakePlayer()
+        player.flow.value = player.flow.value.copy(trackUri = "track:host", contextUri = "playlist:host")
+        var connected = true
+        val isConnected = { connected }
+        val guest = RelayGuest(backgroundScope, player, { currentTime }, isConnected) { player.applying = it }
+        guest.start()
+        guest.follow(hostPlayback("track:host", position = 0, paused = false, at = currentTime))
+        runCurrent()
+        connected = false
+        guest.applyLocally(RelayCommand(RelayCommand.PAUSE))
+        player.calls.clear()
+
+        advanceTimeBy(RelayGuest.CHECK_MS * 3)
+        runCurrent()
+
+        assertTrue(player.calls.toString(), player.calls.isEmpty())
+        assertTrue(player.current().paused)
+    }
+
+    @Test
     fun theHostsLikedSongs_playTheTrackAlone() = runTest {
         // #1187: a collection context resolves to the guest's own Liked Songs.
         val player = FakePlayer()

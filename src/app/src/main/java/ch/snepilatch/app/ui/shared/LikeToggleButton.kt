@@ -1,5 +1,7 @@
 package ch.snepilatch.app.ui.shared
 
+import ch.snepilatch.app.viewmodel.unlikeSong
+import ch.snepilatch.app.viewmodel.likeSong
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.FavoriteBorder

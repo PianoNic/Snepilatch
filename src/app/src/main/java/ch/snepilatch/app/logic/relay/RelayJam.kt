@@ -82,7 +82,20 @@ object RelayJam {
     val active: Boolean get() = session.value != null
 
     fun bind(vm: PlaybackViewModel, context: Context) {
+        val previous = playback
         playback = vm
+        // The Activity came back with a new model: the host or guest still drove the old one, whose
+        // scope is gone, so its taps went nowhere and its old playback went out every 20 s (#1188).
+        if (previous != null && previous !== vm) {
+            if (host != null) {
+                stopHosting()
+                startHosting()
+            }
+            if (guest != null || remote != null) {
+                stopFollowing()
+                startFollowing()
+            }
+        }
         appContext = context.applicationContext
         listening = context.getSharedPreferences(AppSettings.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_LISTENING, true)
         if (client == null && wasInJam(context)) {
@@ -174,6 +187,9 @@ object RelayJam {
         scope.launch {
             guest?.applyLocally(command)
             val answer = relay.request(RelayCodec.command(command))
+            val lost = answer == null || (answer is RelayEvent.Error && answer.code == RelayClient.DISCONNECTED)
+            // A command that never reached the host is said, not dropped silently (#1186).
+            if (lost) playback?.emitMessage(R.string.jam_not_ready)
             if (answer is RelayEvent.Error && answer.code == NOT_ALLOWED) playback?.emitMessage(R.string.jam_host_only)
         }
         return true
@@ -314,7 +330,8 @@ object RelayJam {
         }
         // Hold until the guest has made this account's next the host's next (RelayGuest.prepareNext).
         SessionHolder.player?.holdAtTrackEnd = true
-        guest = RelayGuest(scope, ViewModelRelayPlayer(vm), relay::serverNow) { following = it }.also {
+        val connected = { relay.state.value is RelayClient.State.Connected }
+        guest = RelayGuest(scope, ViewModelRelayPlayer(vm), relay::serverNow, connected) { following = it }.also {
             it.start()
             lastHostPlayback?.let(it::follow)
         }

@@ -36,7 +36,6 @@ import ch.snepilatch.app.logic.shared.StartupCache
 import ch.snepilatch.app.logic.shared.SavedAccount
 import ch.snepilatch.app.logic.shared.SessionHolder
 import ch.snepilatch.app.logic.shared.AppMessages
-import ch.snepilatch.app.logic.shared.spfyId
 
 import ch.snepilatch.app.logic.download.DownloadActions
 import ch.snepilatch.app.logic.playback.AudioSourceResolver
@@ -112,7 +111,8 @@ class PlaybackViewModel(
     private var player: PlayerConnect?
         get() = SessionHolder.player
         set(value) { SessionHolder.player = value }
-    private var username: String = ""
+    internal var username: String = ""
+        private set
     val isInitialized = MutableStateFlow(false)
 
     /** Set instead of [initError] so the UI still renders; only downloaded tracks play. */
@@ -214,6 +214,9 @@ class PlaybackViewModel(
     // command, so this matches it rather than inventing something.
     private var tapUri: String? = null
     private var tapFileId: kotlinx.coroutines.CompletableDeferred<String>? = null
+
+    @Volatile private var holdPaused = false
+
     private var earlyLoadedUri: String? = null
 
     private val preload = Preload(viewModelScope) { track, at -> resumeLoader.preloadFileSource(track, at) }
@@ -556,6 +559,8 @@ class PlaybackViewModel(
                 // Deliberately replacing the current session, so drop the in-flight guard first,
                 // otherwise initialize() waits on the job this is recovering from.
                 initJob = null
+                // The holder still has the dead session, which initialize() would adopt as running (#1168).
+                tearDownSession()
                 initialize(savedCookies)
             }
         }
@@ -564,6 +569,7 @@ class PlaybackViewModel(
     /** Terminal "you must sign in again" state — the notification + now-playing error + loading gate. */
     private fun surfaceAuthLost() {
         authRecovering = false
+        needsLogin.value = true // a lost login asks for a new one (#1168)
         initError.value = UiMessage(R.string.auth_lost)
         isInitialized.value = false
         MusicPlaybackService.instance?.showError(
@@ -796,6 +802,9 @@ class PlaybackViewModel(
                 // Not a failure and not ours to report: swallowing it surfaced a torn-down scope as
                 // "Init failed: Job was cancelled", which reads as a network fault and is not one.
                 throw e
+            } catch (e: kotify.client.AuthExpiredException) {
+                LokiLogger.w(TAG, "Init: the saved login is dead (${e.message}), asking to sign in again")
+                surfaceAuthLost()
             } catch (e: Exception) {
                 LokiLogger.e(TAG, "Init failed", e)
                 val msg = e.message ?: "Unknown error"
@@ -838,17 +847,13 @@ class PlaybackViewModel(
                     cooldownSeconds.value = 0
                     initError.value = null
                     // Retry after cooldown
-                    try {
-                        val ctx = MusicPlaybackService.instance as? android.content.Context ?: return@launch
-                        val savedCookies = ch.snepilatch.app.logic.shared.loadCookies(ctx)
-                        if (savedCookies != null) {
-                            initJob = null
-                            initialize(savedCookies)
-                        } else {
-                            needsLogin.value = true
-                        }
-                    } catch (_: Exception) {
+                    val ctx = MusicPlaybackService.instance as? android.content.Context ?: return@launch
+                    val savedCookies = runCatching { ch.snepilatch.app.logic.shared.loadCookies(ctx) }.getOrNull()
+                    if (savedCookies == null) {
                         needsLogin.value = true
+                    } else {
+                        initJob = null
+                        initialize(savedCookies)
                     }
                 } else {
                     initError.value = UiMessage(raw = msg)
@@ -1214,7 +1219,7 @@ class PlaybackViewModel(
      * `viewModelScope.launch(Dispatchers.IO) { try { val s = session ?: return@launch ... } catch ... }`
      * that appeared throughout the ViewModel.
      */
-    private fun launchWithSession(
+    internal fun launchWithSession(
         tag: String,
         @StringRes errorMessage: Int? = null,
         @StringRes done: Int? = null,
@@ -2020,7 +2025,7 @@ class PlaybackViewModel(
         // Nothing to reload locally, or lossless mode: hand back to Spfy (previous behaviour).
         // A Spfy stream retries on Spfy wherever it stood in the order (#1132).
         if (failedUri == null || (AppSettings.preferredAudioSource.value != null && streamProvider.value != SPFY_CDN_PROVIDER)) {
-            fallbackResume()
+            if (!_playback.value.isPaused) fallbackResume() // a pause made meanwhile stands (#1151)
             return
         }
         // A recovery cancelled during a failed attempt must not touch the budget or send the skip.
@@ -2088,7 +2093,7 @@ class PlaybackViewModel(
             withContext(Dispatchers.Main) {
                 MusicPlaybackService.instance?.playUrl(
                     externalUrl, title, artist, art,
-                    startPlaying = true, headers = emptyMap(), startPositionMs = positionMs
+                    startPlaying = !_playback.value.isPaused, headers = emptyMap(), startPositionMs = positionMs
                 )
                 commitStream(failedUri, "Podcast (RSS)")
             }
@@ -2114,7 +2119,7 @@ class PlaybackViewModel(
         withContext(Dispatchers.Main) {
             MusicPlaybackService.instance?.playDrmUrl(
                 stream.cdnUrl, stream.certificate, title, artist, art,
-                startPlaying = true, startPositionMs = positionMs, pssh = stream.pssh,
+                startPlaying = !_playback.value.isPaused, startPositionMs = positionMs, pssh = stream.pssh,
             )
             // Committed with the load, on the thread that handles a transfer away: a cancel between
             // the two would leave audio that no state push stops, because nothing claims the stream.
@@ -2563,6 +2568,7 @@ class PlaybackViewModel(
      * short-circuits instead of double-loading.
      */
     private suspend fun optimisticTapPlay(track: TrackInfo) {
+        holdPaused = false
         val t0 = System.currentTimeMillis()
         try {
             val trackUri = track.uri
@@ -2608,14 +2614,6 @@ class PlaybackViewModel(
     val pendingPlaylistTrackUris = MutableStateFlow<List<String>>(emptyList())
     val showPlaylistPicker = MutableStateFlow(false)
     val duplicateAdd = MutableStateFlow<DuplicateAdd?>(null)
-
-    fun showPlaylistPickerForTrack(trackUri: String) { showPlaylistPickerForTracks(listOf(trackUri)) }
-
-    fun showPlaylistPickerForTracks(trackUris: List<String>) {
-        if (trackUris.isEmpty()) return
-        pendingPlaylistTrackUris.value = trackUris
-        showPlaylistPicker.value = true
-    }
 
     fun skipToQueueIndex(index: Int) {
         if (RelayJam.remoteOnly) return
@@ -2673,28 +2671,6 @@ class PlaybackViewModel(
                 LokiLogger.e(TAG, "addAllToQueue", e)
                 _errorMessage.tryEmit(UiMessage(R.string.error_add_queue))
             }
-        }
-    }
-
-    /** In-app EQ on: our screen owns the curve. Off: hand the user to their external EQ app. */
-    fun openEqualizer(context: android.content.Context) {
-        if (AppSettings.eqInApp) {
-            navigateTo(Screen.EQUALIZER)
-            return
-        }
-        try {
-            context.startActivity(
-                android.content.Intent(android.media.audiofx.AudioEffect.ACTION_DISPLAY_AUDIO_EFFECT_CONTROL_PANEL)
-                    .putExtra(android.media.audiofx.AudioEffect.EXTRA_PACKAGE_NAME, context.packageName)
-                    .putExtra(
-                        android.media.audiofx.AudioEffect.EXTRA_CONTENT_TYPE,
-                        android.media.audiofx.AudioEffect.CONTENT_TYPE_MUSIC
-                    )
-            )
-        } catch (e: Exception) {
-            // No system EQ panel on this device; our own screen is the only thing we can offer.
-            LokiLogger.w(TAG, "No external EQ panel: ${e.message}")
-            navigateTo(Screen.EQUALIZER)
         }
     }
 
@@ -2790,76 +2766,6 @@ class PlaybackViewModel(
                     applyQueue(kotify.api.playerstatus.queueViewOf(state), Song(sess))
                 }
             }
-        }
-    }
-
-    // Playback-context bridges: these read PlayerConnect / playingContext (playback-owned), then hand
-    // off to DetailViewModel via DetailRoutes to open the resolved page.
-    fun openAlbumFromCurrentTrack() {
-        launchWithPlayer("openAlbumFromCurrentTrack") { pc ->
-            val state = pc.getState() ?: return@launchWithPlayer
-            val track = state.track ?: return@launchWithPlayer
-            if (openShowOf(track)) return@launchWithPlayer
-            val albumUri = track.albumUri?.takeIf { it.isNotBlank() }
-                ?: state.context_uri?.takeIf { it.contains(":album:") }
-            if (albumUri != null) {
-                val albumId = albumUri.removePrefix("spotify:album:")
-                DetailRoutes.openAlbum(albumId)
-            } else {
-                LokiLogger.w(TAG, "No album URI on current track")
-            }
-        }
-    }
-
-    /**
-     * An episode has a show where a track has its artist and album, carried as `album_uri`, so both
-     * lines under the title open it. False for anything that is not an episode with a show.
-     */
-    private fun openShowOf(track: kotify.api.playerstatus.PlayerTrack): Boolean {
-        if (!track.uri.startsWith("spotify:episode:")) return false
-        val showUri = track.albumUri?.takeIf { it.startsWith("spotify:show:") } ?: return false
-        DetailRoutes.openShow(spfyId(showUri))
-        return true
-    }
-
-    fun navigateToContext() {
-        val ctx = playingContext.value ?: return
-        val uri = ctx.uri ?: return
-        when {
-            uri.contains(":playlist:") -> DetailRoutes.openPlaylist(uri.substringAfter(":playlist:"))
-            uri.contains(":album:") -> DetailRoutes.openAlbum(uri.substringAfter(":album:"))
-            uri.contains(":artist:") -> DetailRoutes.openArtist(uri.substringAfter(":artist:"))
-            uri.contains(":collection:tracks") -> DetailRoutes.openLikedSongs()
-            uri.contains(":show:") -> DetailRoutes.openShow(uri.substringAfter(":show:"))
-        }
-    }
-
-    fun openArtistFromCurrentTrack() {
-        launchWithPlayer("openArtistFromCurrentTrack") { pc ->
-            val state = pc.getState() ?: return@launchWithPlayer
-            val track = state.track ?: return@launchWithPlayer
-            if (openShowOf(track)) return@launchWithPlayer
-            val artistUri = track.artistUri?.takeIf { it.isNotBlank() }
-            if (artistUri != null) {
-                val artistId = artistUri.removePrefix("spotify:artist:")
-                DetailRoutes.openArtist(artistId)
-            }
-        }
-    }
-
-    fun likeSong(trackId: String) {
-        if (_playback.value.track?.uri?.startsWith(LocalFiles.URI_PREFIX) == true) return
-        launchWithSession("likeSong", R.string.error_like, R.string.added_to_liked_songs) { sess ->
-            Song(sess).likeSong(trackId)
-            likedChanged("spotify:track:$trackId", true)
-        }
-    }
-
-    fun unlikeSong(trackId: String) {
-        if (_playback.value.track?.uri?.startsWith(LocalFiles.URI_PREFIX) == true) return
-        launchWithSession("unlikeSong", R.string.error_like, R.string.removed_from_liked_songs) { sess ->
-            Song(sess).unlikeSong(trackId)
-            likedChanged("spotify:track:$trackId", false)
         }
     }
 
@@ -3386,6 +3292,7 @@ class PlaybackViewModel(
     }
 
     private suspend fun resolveAndPlay(event: kotify.api.playerstatus.TrackChangeEvent) {
+        holdPaused = event.paused == true // Spfy moved on while paused: the new track stays paused (#1150)
         preload.cancel()
         val resolveStart = System.currentTimeMillis()
         val current = event.current ?: return
@@ -3506,7 +3413,7 @@ class PlaybackViewModel(
                 MusicPlaybackService.instance?.stop()
             }
             playUrlAt = System.currentTimeMillis()
-            val coldStart = coldStartPending
+            val coldStart = coldStartPending || holdPaused
             withContext(Dispatchers.Main) {
                 MusicPlaybackService.instance?.playDrmUrl(
                     stream.cdnUrl, stream.certificate, title, artist, art,
@@ -3597,7 +3504,7 @@ class PlaybackViewModel(
             ?: return false
         withContext(Dispatchers.Main) { MusicPlaybackService.instance?.stop() }
         playUrlAt = System.currentTimeMillis()
-        val coldStart = coldStartPending
+        val coldStart = coldStartPending || holdPaused
         withContext(Dispatchers.Main) {
             // Nothing to record: the file is already on disk, so recording it would pay a ~69MB buffer
             // and a memcpy of every decoded buffer to re-derive what we are playing from.
@@ -3665,7 +3572,7 @@ class PlaybackViewModel(
         val episodeId = trackUri.removePrefix("spotify:episode:")
         return try {
             val ep = resolver.resolveEpisode(episodeId)
-            val coldStart = coldStartPending
+            val coldStart = coldStartPending || holdPaused
             val passthroughUrl = ep?.passthroughUrl?.takeIf { ep.isPassthrough }
             val fileId = ep?.fileId
             when {
@@ -3744,7 +3651,7 @@ class PlaybackViewModel(
 
             // External/RSS: direct https url, no DRM. Stream it as-is.
             if (fileId == null && externalUrl != null) {
-                val coldStart = coldStartPending
+                val coldStart = coldStartPending || holdPaused
                 withContext(Dispatchers.Main) { MusicPlaybackService.instance?.stop() }
                 playUrlAt = System.currentTimeMillis()
                 withContext(Dispatchers.Main) {
@@ -3762,7 +3669,7 @@ class PlaybackViewModel(
                 val resolver = cdnResolver ?: throw IllegalStateException("CdnResolver not initialized")
                 latestFileId = fileId
                 val stream = resolver.resolveForFileId(fileId)
-                val coldStart = coldStartPending
+                val coldStart = coldStartPending || holdPaused
                 withContext(Dispatchers.Main) { MusicPlaybackService.instance?.stop() }
                 playUrlAt = System.currentTimeMillis()
                 withContext(Dispatchers.Main) {
@@ -4025,23 +3932,6 @@ class PlaybackViewModel(
                 else -> kotify.api.playlist.Playlist(sess).deletePlaylist(id, username)
             }
             onDone?.invoke()
-        }
-    }
-
-    /** [onSaved] runs once the server has taken it, for a caller that shows the library. */
-    fun followArtist(artistId: String, onSaved: (() -> Unit)? = null) {
-        launchWithSession("followArtist", R.string.error_follow, R.string.added_to_library) { sess ->
-            Artist(sess).follow(artistId)
-            onSaved?.invoke()
-        }
-    }
-
-    fun savePlaylist(playlistId: String, onSaved: (() -> Unit)? = null) {
-        launchWithSession("savePlaylist", R.string.error_save_library, R.string.added_to_library) { sess ->
-            // Playlists live in the rootlist, not the generic library (which rejects PLAYLIST uris),
-            // so saveToLibrary needs the current username.
-            kotify.api.playlist.Playlist(sess).saveToLibrary(playlistId, username)
-            onSaved?.invoke()
         }
     }
 

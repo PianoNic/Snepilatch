@@ -81,6 +81,29 @@ class PlaybackErrorRecoveryTest {
     }
 
     @Test
+    fun errorWhilePaused_reloadsPaused() = runBlocking {
+        // #1151: a recovery for a paused track, or one paused while it ran, started the music.
+        val resolver = mockk<SpfyCdnResolver>(relaxed = true)
+        coEvery { resolver.resolveMediaEntries("spotify:track:test") } returns listOf("fileXYZ" to "10")
+        coEvery { resolver.resolveForFileId(eq("fileXYZ"), any()) } returns SpfyStream(
+            cdnUrl = "https://cdn.example/audio",
+            mirrorCount = 3,
+            pssh = null,
+        )
+        SessionHolder.cdnResolver = resolver
+        rig.seedStreaming(positionMs = 42_000L, isPaused = true)
+
+        rig.vm.recoverFromPlaybackError("spotify:track:test", 42_000L)
+
+        verify {
+            rig.service.playDrmUrl(
+                "https://cdn.example/audio", null,
+                any(), any(), any(), startPlaying = false, startPositionMs = 42_000L, pssh = null
+            )
+        }
+    }
+
+    @Test
     fun sameTrackReadyBetweenFailures_stillEscalatesMirrorsThenSkips() = runBlocking {
         // Regression for the livelock: a track that fails at the same spot every time reaches READY on
         // each recovery reload (which used to reset the retry budget), so it stayed pinned to mirror #1

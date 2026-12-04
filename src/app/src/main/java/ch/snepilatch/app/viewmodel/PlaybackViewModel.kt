@@ -1135,7 +1135,7 @@ class PlaybackViewModel(
             MusicPlaybackService.instance?.syncPause()
         } else {
             LokiLogger.i(TAG, "Remote pause while streaming: pausing ExoPlayer")
-            MusicPlaybackService.instance?.syncPause()
+            if (!consumeFocusEcho()) MusicPlaybackService.instance?.syncPause()
             _playback.value = _playback.value.copy(isPlaying = false, isPaused = true)
             stopPositionTicker()
         }
@@ -2853,6 +2853,9 @@ class PlaybackViewModel(
 
     /** Set by a focus loss that paused us, the only pause a regain may lift; see [handleAudioFocusPaused]. */
     internal var pausedByFocusLoss = false
+
+    /** The echo of a transient focus pause is still to come; see [consumeFocusEcho]. */
+    @Volatile internal var focusEchoPending = false
 
     /** Play / pause / skip / seek — forwarded through KotifyClient's local-device transport (uncapped). */
     private fun wireTransportCallbacks(svc: MusicPlaybackService) {

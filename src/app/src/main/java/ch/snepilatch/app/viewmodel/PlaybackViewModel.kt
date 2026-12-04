@@ -2025,7 +2025,7 @@ class PlaybackViewModel(
         // Nothing to reload locally, or lossless mode: hand back to Spfy (previous behaviour).
         // A Spfy stream retries on Spfy wherever it stood in the order (#1132).
         if (failedUri == null || (AppSettings.preferredAudioSource.value != null && streamProvider.value != SPFY_CDN_PROVIDER)) {
-            fallbackResume()
+            if (!_playback.value.isPaused) fallbackResume() // a pause made meanwhile stands (#1151)
             return
         }
         // A recovery cancelled during a failed attempt must not touch the budget or send the skip.
@@ -2093,7 +2093,7 @@ class PlaybackViewModel(
             withContext(Dispatchers.Main) {
                 MusicPlaybackService.instance?.playUrl(
                     externalUrl, title, artist, art,
-                    startPlaying = true, headers = emptyMap(), startPositionMs = positionMs
+                    startPlaying = !_playback.value.isPaused, headers = emptyMap(), startPositionMs = positionMs
                 )
                 commitStream(failedUri, "Podcast (RSS)")
             }
@@ -2119,7 +2119,7 @@ class PlaybackViewModel(
         withContext(Dispatchers.Main) {
             MusicPlaybackService.instance?.playDrmUrl(
                 stream.cdnUrl, stream.certificate, title, artist, art,
-                startPlaying = true, startPositionMs = positionMs, pssh = stream.pssh,
+                startPlaying = !_playback.value.isPaused, startPositionMs = positionMs, pssh = stream.pssh,
             )
             // Committed with the load, on the thread that handles a transfer away: a cancel between
             // the two would leave audio that no state push stops, because nothing claims the stream.

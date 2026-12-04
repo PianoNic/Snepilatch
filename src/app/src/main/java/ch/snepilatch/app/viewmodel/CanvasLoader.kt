@@ -1,6 +1,7 @@
 package ch.snepilatch.app.viewmodel
 
 import ch.snepilatch.app.logic.download.CanvasStore
+import ch.snepilatch.app.logic.download.Downloads
 import ch.snepilatch.app.logic.shared.AppSettings
 import ch.snepilatch.app.logic.shared.LokiLogger
 import ch.snepilatch.app.logic.shared.SessionHolder
@@ -42,6 +43,8 @@ internal class CanvasLoader(private val scope: CoroutineScope) {
                     url.value = data?.url
                     if (data != null) LokiLogger.i(TAG, "Canvas: ${data.url.take(URL_LOGGED)}...")
                 }
+                // A downloaded track keeps the clip it just got, so it shows offline next time (#565).
+                if (data != null && Downloads.find(trackUri) != null) CanvasStore.save(trackUri, data.url)
             } catch (e: Exception) {
                 if (lastTrackUri == trackUri) url.value = null
                 LokiLogger.d(TAG, "Canvas failed: ${e.message}")

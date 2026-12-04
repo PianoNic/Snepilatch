@@ -680,7 +680,8 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
 
         // Start audio IMMEDIATELY — don't wait for art
         mainHandler.post {
-            player.playWhenReady = false
+            // Set before prepare, as the DRM path does: a pause during the load then stays (#1150).
+            player.playWhenReady = startPlaying
             // Default sources (squid direct URL, Spfy CDN) play from a plain
             // MediaItem. Sources that gate their stream behind a request header
             // (the anandserver Qobuz mirror) need those headers on the HTTP data
@@ -695,18 +696,13 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             }
 
             if (startPlaying) {
-                // Register listener BEFORE prepare() so we catch STATE_READY
-                player.addListener(object : Player.Listener {
-                    override fun onPlaybackStateChanged(playbackState: Int) {
-                        if (playbackState == Player.STATE_READY) {
-                            player.removeListener(this)
-                            player.playWhenReady = true
-                            updateNotification()
-                            LokiLogger.i(TAG, "Stream ready, playback started")
-                            onReady?.invoke()
-                        }
-                    }
-                })
+                onceReady {
+                    updateNotification()
+                    LokiLogger.i(TAG, "Stream ready (playWhenReady=${player.playWhenReady})")
+                    onReady?.invoke()
+                }
+            } else {
+                onceReady(null)
             }
 
             player.prepare()
@@ -1019,6 +1015,26 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         }
     }
 
+    /**
+     * Runs [action] at the loaded item's STATE_READY. Registered before prepare(), and one at a time:
+     * each load and [stop] replaces it, so a load that failed never fires for the next one (#1150).
+     */
+    private var readyListener: Player.Listener? = null
+
+    private fun onceReady(action: (() -> Unit)?) {
+        readyListener?.let { player.removeListener(it) }
+        readyListener = action?.let {
+            object : Player.Listener {
+                override fun onPlaybackStateChanged(playbackState: Int) {
+                    if (playbackState != Player.STATE_READY) return
+                    player.removeListener(this)
+                    readyListener = null
+                    it()
+                }
+            }.also { l -> player.addListener(l) }
+        }
+    }
+
     fun stop() {
         stopInfiniPlay()
         metadataQueue.clear()
@@ -1027,6 +1043,7 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         idlePlaying = false
         idleArtUrl = null
         mainHandler.post {
+            onceReady(null)
             player.stop()
             player.clearMediaItems()
         }
@@ -1228,16 +1245,10 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
             infiniPlayTap.markPosition(startPositionMs)
             player.setMediaSource(buildDrmSource(url, certificate, pssh), startPositionMs)
             player.playWhenReady = startPlaying
-            // Register listener BEFORE prepare() so we catch STATE_READY
-            player.addListener(object : Player.Listener {
-                override fun onPlaybackStateChanged(playbackState: Int) {
-                    if (playbackState == Player.STATE_READY) {
-                        player.removeListener(this)
-                        LokiLogger.i(TAG, "DRM stream ready (playWhenReady=$startPlaying, pos=${player.currentPosition}ms)")
-                        onReady?.invoke()
-                    }
-                }
-            })
+            onceReady {
+                LokiLogger.i(TAG, "DRM stream ready (playWhenReady=${player.playWhenReady}, pos=${player.currentPosition}ms)")
+                onReady?.invoke()
+            }
             player.prepare()
             updateNotification()
         }

@@ -43,6 +43,7 @@ import ch.snepilatch.app.logic.playback.AudioSourceResolver
 import ch.snepilatch.app.logic.playback.engine.SpfyCdnResolver
 import ch.snepilatch.app.logic.playback.engine.SpfyStream
 import ch.snepilatch.app.data.*
+import java.util.concurrent.atomic.AtomicReference
 import kotify.api.artist.Artist
 import kotify.api.playerconnect.NoActiveDeviceException
 import kotify.api.playerconnect.PlayerConnect
@@ -480,7 +481,7 @@ class PlaybackViewModel(
 
     // Like state
     val currentTrackLiked = MutableStateFlow(false)
-    private var lastLikeCheckUri: String? = null
+    private val lastLikeCheckUri = AtomicReference<String?>(null)
 
     // Dynamic theme palette moved to ThemeController; PlaybackViewModel feeds it art via updateFromArt.
 
@@ -2808,7 +2809,7 @@ class PlaybackViewModel(
         if (_playback.value.track?.uri?.startsWith(LocalFiles.URI_PREFIX) == true) return
         launchWithSession("likeSong", R.string.error_like, R.string.added_to_liked_songs) { sess ->
             Song(sess).likeSong(trackId)
-            currentTrackLiked.value = true
+            likedChanged("spotify:track:$trackId", true)
         }
     }
 
@@ -2816,22 +2817,28 @@ class PlaybackViewModel(
         if (_playback.value.track?.uri?.startsWith(LocalFiles.URI_PREFIX) == true) return
         launchWithSession("unlikeSong", R.string.error_like, R.string.removed_from_liked_songs) { sess ->
             Song(sess).unlikeSong(trackId)
-            currentTrackLiked.value = false
+            likedChanged("spotify:track:$trackId", false)
         }
     }
 
-    private fun checkLikedState(trackUri: String) {
-        if (trackUri.startsWith(LocalFiles.URI_PREFIX)) return
-        if (trackUri == lastLikeCheckUri) return
-        lastLikeCheckUri = trackUri
+    internal fun checkLikedState(trackUri: String): Job? {
+        if (trackUri.startsWith(LocalFiles.URI_PREFIX)) return null
+        if (lastLikeCheckUri.getAndSet(trackUri) == trackUri) return null
         // isLiked is the track-library check; it doesn't apply to podcast episodes (a different API).
         if (!trackUri.startsWith("spotify:track:")) {
             currentTrackLiked.value = false
-            return
+            return null
         }
-        launchWithSession("checkLikedState") { sess ->
+        return launchWithSession("checkLikedState") { sess ->
             val trackId = trackUri.removePrefix("spotify:track:")
-            currentTrackLiked.value = Song(sess).isLiked(trackId)
+            val liked = Song(sess).isLiked(trackId)
+            // The track changed while asking: drop the answer, and let the track be asked about again
+            // if it comes back, since the heart never got it.
+            if (_playback.value.track?.uri == trackUri) {
+                currentTrackLiked.value = liked
+            } else {
+                lastLikeCheckUri.compareAndSet(trackUri, null)
+            }
         }
     }
 

@@ -84,4 +84,30 @@ class NavigationStackTest {
         vm.goBack()
         assertEquals(Screen.HOME, vm.currentScreen.value)
     }
+
+    @Test fun backFromADetailOpenedOnADetailPutsTheFirstBack() {
+        // #1183: artist to related artist and back skipped the first artist and showed the second.
+        var shown = "home"
+        vm.navigateTo(Screen.ARTIST_DETAIL)
+        shown = "artist A"
+        val a = shown
+        ch.snepilatch.app.logic.shared.Navigator.navigateTo(Screen.ARTIST_DETAIL) { shown = a }
+        shown = "artist B"
+
+        vm.goBack()
+        assertEquals(Screen.ARTIST_DETAIL, vm.currentScreen.value)
+        assertEquals("artist A", shown)
+    }
+
+    @Test fun aDetailOpenedFromThePlayerRestoresThePageBeneathIt() {
+        var shown = "album"
+        vm.navigateTo(Screen.ALBUM_DETAIL)
+        vm.navigateTo(Screen.NOW_PLAYING)
+        ch.snepilatch.app.logic.shared.Navigator.navigateTo(Screen.ARTIST_DETAIL) { shown = "album" }
+        shown = "artist"
+
+        vm.goBack()
+        assertEquals(Screen.ALBUM_DETAIL, vm.currentScreen.value)
+        assertEquals("album", shown)
+    }
 }

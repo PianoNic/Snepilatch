@@ -1,6 +1,9 @@
 package ch.snepilatch.app.ui.screens
 
 import ch.snepilatch.app.viewmodel.showPlaylistPickerForTracks
+import ch.snepilatch.app.viewmodel.LIBRARY_TYPES
+import ch.snepilatch.app.viewmodel.saveToLibrary
+import ch.snepilatch.app.viewmodel.removeFromLibrary
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
 import ch.snepilatch.app.logic.shared.ThemeController
@@ -642,7 +645,7 @@ private fun HomeCardActions(item: kotify.api.home.HomeSectionItem, vm: PlaybackV
         horizontalArrangement = Arrangement.End,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        if (item.type != "collection") {
+        if (item.type in LIBRARY_TYPES) {
             HomeCardLike(item, vm)
             Spacer(Modifier.width(12.dp))
         }
@@ -676,7 +679,7 @@ private fun HomeCardMenu(item: kotify.api.home.HomeSectionItem, vm: PlaybackView
     if (!showMenu) return
     val shareLabel = stringResource(R.string.share)
     val actions = buildList {
-        if (item.type != "collection") {
+        if (item.type in LIBRARY_TYPES) {
             add(
                 MenuAction(Icons.Rounded.AddCircleOutline, stringResource(R.string.save_to_library)) {
                     showMenu = false

@@ -3932,29 +3932,6 @@ class PlaybackViewModel(
      * Save any entity to the library by its type. Albums, artists and playlists each land somewhere
      * different, and a caller holding a feed item should not have to know which.
      */
-    fun saveToLibrary(type: String, id: String, onSaved: (() -> Unit)? = null) {
-        when (type) {
-            "artist" -> followArtist(id, onSaved)
-            "album" -> launchWithSession("saveAlbum", R.string.error_save_library, R.string.added_to_library) { sess ->
-                kotify.api.album.Album(sess).saveToLibrary(id)
-                onSaved?.invoke()
-            }
-            else -> savePlaylist(id, onSaved)
-        }
-    }
-
-    /** The mirror of [saveToLibrary], so a caller can undo a save without holding the library list. */
-    fun removeFromLibrary(type: String, id: String, onDone: (() -> Unit)? = null) {
-        launchWithSession("removeFromLibrary", R.string.error_save_library, R.string.removed_from_library) { sess ->
-            when (type) {
-                "artist" -> Artist(sess).unfollow(id)
-                "album" -> kotify.api.album.Album(sess).removeFromLibrary(id)
-                else -> kotify.api.playlist.Playlist(sess).deletePlaylist(id, username)
-            }
-            onDone?.invoke()
-        }
-    }
-
     override fun onCleared() {
         super.onCleared()
         stopPositionTicker()

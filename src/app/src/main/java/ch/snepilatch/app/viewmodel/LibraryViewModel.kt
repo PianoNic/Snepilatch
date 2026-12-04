@@ -14,6 +14,7 @@ import kotify.api.album.Album
 import kotify.api.artist.Artist
 import kotify.api.playerconnect.PlayerConnect
 import kotify.api.playlist.Playlist
+import kotify.api.podcast.Podcast
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.drop
@@ -180,6 +181,8 @@ class LibraryViewModel : SessionViewModel("LibraryVM") {
                 "album" -> Album(sess).removeFromLibrary(id)
                 "artist" -> Artist(sess).unfollow(id)
                 "playlist" -> Playlist(sess).deletePlaylist(id, SessionHolder.username)
+                "show" -> Podcast(sess, id).unfollow() // #1185: it said removed and did nothing
+                else -> return@launchWithSession
             }
             AppMessages.show(R.string.removed_from_library)
             loadLibrary()

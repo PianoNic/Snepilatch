@@ -107,7 +107,7 @@ object FolderScan {
                 .getOrDefault(0)
             LokiLogger.i(TAG, "folder scan took back $found tagged download(s)")
             if (found > 0) AppMessages.show(R.string.downloads_found_in_folder, found)
-            count(ctx)
+            count(ctx, fixNames = true)
         }
     }
 
@@ -142,7 +142,7 @@ object FolderScan {
                     unindexed > 0 -> AppMessages.show(R.string.downloads_matched, matched, total)
                 }
                 // The screen's count follows each step rather than waiting for the end of the run (#1053).
-                count(ctx, fixNames = false)
+                count(ctx)
             }
             val empty = runCatching { redownloadEmpty(ctx, lookup) }
                 .onFailure { LokiLogger.e(TAG, "looking up empty files failed", it) }
@@ -150,7 +150,7 @@ object FolderScan {
             val replaced = runCatching {
                 BrokenFiles.replace(ctx, scope, broken + empty, lookup) { done, total ->
                     _migrating.value = Progress(writingIds = false, done = done, total = total, replacing = true)
-                    count(ctx, fixNames = false)
+                    count(ctx)
                 }
             }
                 .onFailure { LokiLogger.e(TAG, "re-downloading broken files failed", it) }
@@ -162,7 +162,7 @@ object FolderScan {
                 .getOrDefault(0)
             if (written > 0) AppMessages.show(R.string.downloads_ids_written, written)
             _migrating.value = null
-            count(ctx)
+            count(ctx, fixNames = true)
         }
     }
 
@@ -209,9 +209,9 @@ object FolderScan {
         !(row.idTagged && row.tagsChecked) && TrackIdWriter.canTag(Uri.decode(row.documentUri))
 
     /** Also tells the user, but only when the number went up since they were last told, not on every start. */
-    private fun count(ctx: Context, fixNames: Boolean = true) {
-        // Reading every file's first bytes takes ~20 s on a few thousand files; a count while a migration
-        // runs needs the listing only, or the screen lags far behind it (#1053).
+    private fun count(ctx: Context, fixNames: Boolean = false) {
+        // Reading every file's first bytes takes ~20 s on a few thousand files: only when a folder is picked
+        // and at the end of a migration, not on every app start (#1211) or every count inside one (#1053).
         if (fixNames) {
             runCatching { renameMislabelled(ctx) }
                 .onFailure { LokiLogger.w(TAG, "could not rename mislabelled files: ${it.message}") }

@@ -26,6 +26,15 @@ internal class Preload(
     /** The track loaded and waiting for its tap, and the source it came from. */
     @Volatile var uri: String? = null
     var provider: String? = null
+
+    /**
+     * Connect named the shown track at launch, so a tap may play it at once. Otherwise the shown track
+     * is only this phone's last one, and the account may have moved on elsewhere: the tap waits for
+     * the transfer to say which track it restores ([awaitingEcho]), and plays the copy only for that.
+     */
+    @Volatile var confirmed = false
+
+    @Volatile var awaitingEcho = false
     private var job: Job? = null
 
     val holds: Boolean get() = loading || uri != null
@@ -61,6 +70,7 @@ internal class Preload(
         job?.cancelAndJoin()
         job = null
         uri = null
+        awaitingEcho = false
     }
 
     private companion object {

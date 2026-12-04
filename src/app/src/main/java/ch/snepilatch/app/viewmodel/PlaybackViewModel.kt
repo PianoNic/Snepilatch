@@ -1026,7 +1026,13 @@ class PlaybackViewModel(
         // a user-initiated play from a passive idle push.
         // We already started this one from the tap, so the echo is only confirmation. Loading it
         // again would cancel the in-flight resolve and start over, which is the delay we removed.
-        if (event.current?.uri != null && event.current?.uri == earlyLoadedUri) {
+        val echoed = event.current?.uri != null && event.current?.uri == earlyLoadedUri
+        if (preload.awaitingEcho) {
+            // The transfer named the account's track: the preloaded copy plays only if it is that one.
+            preload.awaitingEcho = false
+            if (echoed) viewModelScope.launch { playWarm() } else earlyLoadedUri = null
+        }
+        if (echoed) {
             earlyLoadedUri = null
             LokiLogger.i(TAG, "[QueueTap] echo for a track already started, not loading it twice")
             return
@@ -1928,6 +1934,7 @@ class PlaybackViewModel(
 
     /** Connect's first state: playing here resumes it, anything else preloads the track it shows. */
     private suspend fun afterFirstState(state: PlayerStateData) {
+        preload.confirmed = state.track?.uri != null && state.track?.uri == _playback.value.track?.uri
         if (state.is_active_device && state.isActuallyPlaying) {
             preload.cancel()
             settleStartPlaying(state)
@@ -1956,9 +1963,7 @@ class PlaybackViewModel(
         earlyLoadedUri = uri
         suppressRemotePause = true
         warmHandoff = true
-        withContext(Dispatchers.Main) { svc.syncPlay(_playback.value.positionMs) }
-        _playback.value = _playback.value.copy(isPlaying = true, isPaused = false)
-        startPositionTicker()
+        if (preload.confirmed) playWarm() else preload.awaitingEcho = true
         try {
             if (p.transferPlaybackHere(restorePaused = true)) fallbackResume() else LokiLogger.w(TAG, "[Warm] transfer not confirmed")
         } finally {
@@ -1967,6 +1972,12 @@ class PlaybackViewModel(
         }
         preResolveNextTrack()
         return true
+    }
+
+    private suspend fun playWarm() {
+        withContext(Dispatchers.Main) { MusicPlaybackService.instance?.syncPlay(_playback.value.positionMs) }
+        _playback.value = _playback.value.copy(isPlaying = true, isPaused = false)
+        startPositionTicker()
     }
 
     /** Reset the transient cold-start handoff flags. Variant fields (file id, stream state) stay inline. */

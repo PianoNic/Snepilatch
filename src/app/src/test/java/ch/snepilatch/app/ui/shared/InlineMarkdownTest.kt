@@ -45,6 +45,27 @@ class InlineMarkdownTest {
     }
 
     @Test
+    fun anHttpsWrittenLink_isTappable() {
+        assertEquals(listOf("https://github.com/a/b/pull/1" to "Fix"), links("[Fix](https://github.com/a/b/pull/1)"))
+    }
+
+    @Test
+    fun aWrittenLinkToAnythingButHttps_isItsLabelInPlainText() {
+        for (target in listOf("market://x", "content://y", "javascript:1", "http://example.org")) {
+            val line = "[Fix]($target)"
+            assertEquals(target, "Fix", inlineMarkdown(line, Color.Unspecified).text)
+            assertEquals(target, emptyList<Pair<String, String>>(), links(line))
+        }
+    }
+
+    @Test
+    fun aBareHttpUrl_isPlainText() {
+        val line = "Mirror: http://example.org/notes"
+        assertEquals("Mirror: example.org/notes", inlineMarkdown(line, Color.Unspecified).text)
+        assertEquals(emptyList<Pair<String, String>>(), links(line))
+    }
+
+    @Test
     fun issueReferences_readLikePullReferences() {
         assertEquals("#12", linkLabel("https://github.com/x/y/issues/12"))
         assertEquals("#12", linkLabel("https://github.com/x/y/pull/12/"))

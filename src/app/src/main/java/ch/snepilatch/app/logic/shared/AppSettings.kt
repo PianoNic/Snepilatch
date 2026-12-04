@@ -142,12 +142,12 @@ object AppSettings {
      * previous registration instead.
      */
     fun persistedDeviceId(): String {
-        // 32 hex chars, the shape KotifyClient mints itself.
+        // 40 hex chars, the web player's shape (`$C(40)`). An older install kept 32, replaced once here.
         fun newDeviceId(): String =
-            ByteArray(16).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
+            ByteArray(20).also { java.security.SecureRandom().nextBytes(it) }.joinToString("") { "%02x".format(it) }
         val ctx = appContext ?: return newDeviceId()
         val prefs = prefs(ctx)
-        prefs.getString("device_id", null)?.let { return it }
+        prefs.getString("device_id", null)?.takeIf { it.length == 40 }?.let { return it }
         return newDeviceId().also { prefs.edit().putString("device_id", it).apply() }
     }
 

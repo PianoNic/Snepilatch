@@ -52,7 +52,7 @@ class MediaButtonReceiver : BroadcastReceiver() {
         LokiLogger.i(TAG, "Cold media-button press (keyCode=$code), launching MainActivity with autoplay")
         val launch = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_AUTO_PLAY, true)
+            putExtra(EXTRA_AUTO_PLAY, AutoPlayRequest.Ticket.issue())
         }
         context.startActivity(launch)
     }

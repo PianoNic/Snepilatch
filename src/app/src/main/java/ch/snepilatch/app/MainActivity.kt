@@ -84,9 +84,10 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(DownloadNotifier.EXTRA_OPEN_DOWNLOADS)
             pendingOpenDownloads.value = true
         }
-        if (intent.getBooleanExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY, false)) {
+        if (intent.hasExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY)) {
+            val ticket = intent.getStringExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY)
             intent.removeExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY)
-            autoPlay.offer()
+            if (AutoPlayRequest.Ticket.redeem(ticket)) autoPlay.offer()
         }
     }
 

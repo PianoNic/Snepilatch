@@ -2,6 +2,7 @@ package ch.snepilatch.app.logic.playback
 
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import java.util.UUID
 
 /**
  * A headphone press that [MediaButtonReceiver] turned into a launch of the Activity. A flow, not a
@@ -21,4 +22,22 @@ class AutoPlayRequest {
      * pending. Compare-and-set, so two effects that both see it cannot both play.
      */
     fun take(initialized: Boolean): Boolean = initialized && _pending.compareAndSet(true, false)
+
+    /**
+     * The value [MediaButtonReceiver] puts on its launch. The Activity is exported, so any app can
+     * launch it with the autoplay extra; only a ticket this process issued, used once, starts playback (#1206).
+     */
+    object Ticket {
+        private var issued: String? = null
+
+        @Synchronized
+        fun issue(): String = UUID.randomUUID().toString().also { issued = it }
+
+        @Synchronized
+        fun redeem(ticket: String?): Boolean {
+            val valid = ticket != null && ticket == issued
+            if (valid) issued = null
+            return valid
+        }
+    }
 }

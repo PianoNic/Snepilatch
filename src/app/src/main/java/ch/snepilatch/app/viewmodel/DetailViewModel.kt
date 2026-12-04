@@ -76,7 +76,7 @@ class DetailViewModel : SessionViewModel("DetailVM") {
      *  ([offlineUri]) is built from its downloads instead: the fetch would fail and leave the previous
      *  page on screen under the new one's name (#876). */
     private fun openDetail(screen: Screen, op: String, offlineUri: String? = null, load: suspend (Session) -> DetailData?) {
-        Navigator.navigateTo(screen)
+        Navigator.navigateTo(screen, restore = snapshot())
         if (offlineUri != null && (!NetworkState.online.value || NetworkState.offlineMode)) {
             synchronized(openLock) {
                 supersedeOpen()
@@ -130,6 +130,24 @@ class DetailViewModel : SessionViewModel("DetailVM") {
             ifCurrent(generation) {
                 loaded?.let { _detail.value = it }
                 loadError.value = null
+            }
+        }
+    }
+
+    /** The open page as it stands, put back as it was when back returns to it: no request (#1183). */
+    private fun snapshot(): () -> Unit {
+        val detail = _detail.value
+        val saved = detailSaved.value
+        val error = loadError.value
+        val again = reload
+        return {
+            synchronized(openLock) {
+                supersedeOpen()
+                isLoading.value = false
+                _detail.value = detail
+                detailSaved.value = saved
+                loadError.value = error
+                reload = again
             }
         }
     }

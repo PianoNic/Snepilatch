@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import ch.snepilatch.app.logic.shared.LokiLogger
+import ch.snepilatch.app.logic.shared.WEB_PLAYER_ORIGIN
+import ch.snepilatch.app.logic.shared.isLoginFinishedUrl
 import ch.snepilatch.app.logic.shared.parseCookieString
 import ch.snepilatch.app.logic.shared.saveCookies
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
@@ -160,9 +162,8 @@ fun SpfyLoginScreen(vm: PlaybackViewModel) {
                                     "var s=getComputedStyle(i);return r.x+','+r.y+' '+r.width+'x'+r.height" +
                                     "+' '+s.display+'/'+s.visibility+'/'+s.opacity})()})})()"
                             ) { result -> LokiLogger.i("Login", "dom $result") }
-                            // When we reach open.spotify.com, capture cookies
-                            if (url?.contains("open.spotify.com") == true) {
-                                val cookieStr = CookieManager.getInstance().getCookie(url) ?: return
+                            if (url != null && isLoginFinishedUrl(url)) {
+                                val cookieStr = CookieManager.getInstance().getCookie(WEB_PLAYER_ORIGIN) ?: return
                                 val cookies = parseCookieString(cookieStr)
                                 // Need sp_dc at minimum for session
                                 if (cookies.containsKey("sp_dc")) {

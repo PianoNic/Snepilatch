@@ -1,17 +1,27 @@
 package ch.snepilatch.app.logic.shared
 
 import android.content.Context
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import org.json.JSONObject
 
 private const val PREFS_NAME = "kotify_prefs"
 private const val COOKIES_KEY = "spotify_cookies"
+private const val WEB_PLAYER_HOST = "open.spotify.com"
+private const val HTTPS_PORT = 443
 
-fun parseCookieString(cookieStr: String): Map<String, String> {
-    return cookieStr.split(";").associate { part ->
-        val (key, value) = part.trim().split("=", limit = 2)
-        key.trim() to value.trim()
-    }
-}
+/** The fixed origin the login cookies are read for, whatever page the WebView ended on. */
+const val WEB_PLAYER_ORIGIN = "https://$WEB_PLAYER_HOST"
+
+// OkHttp parses like a browser does, so an address the WebView reports is never rejected for
+// characters it leaves unencoded, and scheme and host come back lowercased.
+fun isLoginFinishedUrl(url: String): Boolean = url.toHttpUrlOrNull()
+    ?.let { it.scheme == "https" && it.host == WEB_PLAYER_HOST && it.port == HTTPS_PORT }
+    ?: false
+
+fun parseCookieString(cookieStr: String): Map<String, String> = cookieStr.split(";")
+    .map { it.split("=", limit = 2).map(String::trim) }
+    .filter { it.size == 2 && it[0].isNotEmpty() }
+    .associate { (key, value) -> key to value }
 
 fun saveCookies(context: Context, cookies: Map<String, String>) {
     val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)

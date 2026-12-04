@@ -82,7 +82,20 @@ object RelayJam {
     val active: Boolean get() = session.value != null
 
     fun bind(vm: PlaybackViewModel, context: Context) {
+        val previous = playback
         playback = vm
+        // The Activity came back with a new model: the host or guest still drove the old one, whose
+        // scope is gone, so its taps went nowhere and its old playback went out every 20 s (#1188).
+        if (previous != null && previous !== vm) {
+            if (host != null) {
+                stopHosting()
+                startHosting()
+            }
+            if (guest != null || remote != null) {
+                stopFollowing()
+                startFollowing()
+            }
+        }
         appContext = context.applicationContext
         listening = context.getSharedPreferences(AppSettings.PREFS, Context.MODE_PRIVATE).getBoolean(KEY_LISTENING, true)
         if (client == null && wasInJam(context)) {

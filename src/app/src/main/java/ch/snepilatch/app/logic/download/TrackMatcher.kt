@@ -26,6 +26,13 @@ internal object TrackMatcher {
     /**
      * Among candidates with the same title and an artist in common, the one closest in length, if it is
      * close enough. Closest rather than first: a release often has the same song twice, seconds apart.
+     *
+     * Only when no result has the file's title by its artist (else the file is another cut of that song),
+     * two fallbacks take the closest result within [SAME_RECORDING_MS] of the file's length (#1053):
+     * - by the same artist, when every result that close is one title in another script than the file's
+     *   ("항복" listed as "Surrender"); two Latin titles are two songs (#1161);
+     * - of the same title, when every result that close shares an artist: "MARK" listed as "Mark Lee".
+     * A single and an album copy of one song count once; two songs that close cannot be told apart.
      */
     fun match(title: String, artist: String, durationMs: Long, candidates: List<Candidate>): String? {
         val wantTitle = normalize(title).ifEmpty { return null }
@@ -34,21 +41,26 @@ internal object TrackMatcher {
         val same = byArtist.filter { normalize(it.title) == wantTitle }
         // No length to tell cuts apart: the one of exactly that title, not a remix of the name (#1053).
         if (durationMs <= 0) return (same.filter { fullTitle(it.title) == fullTitle(title) }.ifEmpty { same }).firstOrNull()?.id
-        return same.filter { it.durationMs > 0 }
-            .minByOrNull { abs(it.durationMs - durationMs) }
-            ?.takeIf { abs(it.durationMs - durationMs) <= DURATION_SLACK_MS }
-            ?.id
-            // The catalogue may name a song in another language than the file ("항복" as "Surrender"): the
-            // same artist and the same length to the second is that song.
-            ?: byArtist.filter { it.durationMs > 0 && abs(it.durationMs - durationMs) <= SAME_RECORDING_MS }
-                .minByOrNull { abs(it.durationMs - durationMs) }?.id
-            // Or the artist under another name ("MARK" as "Mark Lee", "ittokan" as "一斗缶"): the same title
-            // and the same length to the second is that song (#1053).
-            ?: candidates
-                .filter { normalize(it.title) == wantTitle }
-                .filter { it.durationMs > 0 && abs(it.durationMs - durationMs) <= SAME_RECORDING_MS }
-                .minByOrNull { abs(it.durationMs - durationMs) }?.id
+        val offBy = { c: Candidate -> abs(c.durationMs - durationMs) }
+        if (same.isNotEmpty()) {
+            return same.filter { it.durationMs > 0 }.minByOrNull(offBy)?.takeIf { offBy(it) <= DURATION_SLACK_MS }?.id
+        }
+        val sameRecording = { c: Candidate -> c.durationMs > 0 && offBy(c) <= SAME_RECORDING_MS }
+        val translated = byArtist.filter(sameRecording)
+            .takeIf { near -> near.map { normalize(it.title) }.distinct().size == 1 }
+            ?.minByOrNull(offBy)
+            ?.takeIf { scripts(it.title).let { s -> s.isNotEmpty() && s.none { it in scripts(title) } } }
+        val renamed = candidates.filter { normalize(it.title) == wantTitle }.filter(sameRecording)
+            .takeIf { near -> near.isNotEmpty() && near.map { artistKeys(it.artists) }.reduce(Set<String>::intersect).isNotEmpty() }
+            ?.minByOrNull(offBy)
+        return (translated ?: renamed)?.id
     }
+
+    /** The scripts a title's letters are written in, Latin or Hangul; digits and punctuation belong to none. */
+    internal fun scripts(text: String): Set<Character.UnicodeScript> = text.codePoints().toArray()
+        .map(Character.UnicodeScript::of)
+        .filter { it != Character.UnicodeScript.COMMON && it != Character.UnicodeScript.INHERITED }
+        .toSet()
 
     /**
      * Each artist and each of its parts, compared without case, punctuation or word order: "Earth, Wind &

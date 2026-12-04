@@ -81,6 +81,60 @@ class TrackMatcherTest {
         assertNull(TrackMatcher.match("1999", "MARK", 209_000, listOf(song)))
     }
 
+    // Issue #1161: the fallbacks matched another song by the same artist that happened to be as long.
+
+    @Test
+    fun anotherCutOfTheSameTitleRulesOutAnotherSongOfThatLength() {
+        val longCut = Candidate("8", "Song A", listOf("X"), 230_000)
+        val other = Candidate("9", "Song B", listOf("X"), 201_500)
+        assertNull(TrackMatcher.match("Song A", "X", 200_000, listOf(longCut, other)))
+    }
+
+    @Test
+    fun twoSongsOfThatLengthAreNotToldApart() {
+        val b = Candidate("10", "Song B", listOf("X"), 201_000)
+        val c = Candidate("11", "Song C", listOf("X"), 199_000)
+        assertNull(TrackMatcher.match("Song A", "X", 200_000, listOf(b, c)))
+    }
+
+    @Test
+    fun twoArtistsWithTheTitleAtThatLengthAreNotToldApart() {
+        val one = Candidate("12", "1999", listOf("Mark Lee"), 205_400)
+        val two = Candidate("13", "1999", listOf("Someone Else"), 204_600)
+        assertNull(TrackMatcher.match("1999", "MARK", 205_027, listOf(one, two)))
+    }
+
+    @Test
+    fun aSingleSongOfThatLengthUnderAnotherTitleStillMatches() {
+        val surrender = Candidate("2", "Surrender", listOf("MRCH"), 207_500)
+        val longer = Candidate("14", "Other", listOf("MRCH"), 240_000)
+        assertEquals(surrender.id, TrackMatcher.match("항복", "MRCH", 207_411, listOf(longer, surrender)))
+    }
+
+    @Test
+    fun theFilesOwnSongAtAnotherLengthRulesOutAnotherArtistName() {
+        val cover = Candidate("2", "Song A", listOf("Cover Band"), 201_000)
+        assertNull(TrackMatcher.match("Song A", "X", 200_000, listOf(Candidate("1", "Song A", listOf("X"), 230_000), cover)))
+        assertNull(TrackMatcher.match("Song A", "X", 200_000, listOf(Candidate("1", "Song A", listOf("X"), 0), cover)))
+    }
+
+    @Test
+    fun anotherLatinTitleOfThatLengthIsAnotherSong() {
+        val b = Candidate("9", "Song B", listOf("X"), 201_500)
+        val c = Candidate("14", "Song C", listOf("X"), 240_000)
+        assertNull(TrackMatcher.match("Song A", "X", 200_000, listOf(b, c)))
+    }
+
+    @Test
+    fun aSongListedTwiceIsStillOneSong() {
+        val single = Candidate("single", "Surrender", listOf("MRCH"), 207_500)
+        val album = Candidate("album", "Surrender", listOf("MRCH"), 208_200)
+        assertEquals("single", TrackMatcher.match("항복", "MRCH", 207_411, listOf(album, single)))
+        val markSingle = Candidate("single", "1999", listOf("Mark Lee"), 205_400)
+        val markAlbum = Candidate("album", "1999", listOf("Mark Lee", "NCT"), 206_000)
+        assertEquals("single", TrackMatcher.match("1999", "MARK", 205_027, listOf(markAlbum, markSingle)))
+    }
+
     @Test
     fun aMissSaysWhatIsWrong() {
         val meeting = Candidate("4", "Meeting", listOf("ATLUS Sound Team", "ATLUS GAME MUSIC"), 45_386)

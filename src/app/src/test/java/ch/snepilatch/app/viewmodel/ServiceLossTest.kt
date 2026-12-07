@@ -52,4 +52,12 @@ class ServiceLossTest {
 
         verify(exactly = 1) { rig.service.syncPlay(30_000) }
     }
+
+    /** #1264: a play on another device must not touch an idle phone's player. */
+    @Test
+    fun aPlayForAnotherDevice_onAnIdlePhone_doesNotTouchThePlayer() {
+        rig.vm.handleRemotePlay(5_000, forThisDevice = false)
+
+        verify(exactly = 0) { rig.service.syncPlay(any()) }
+    }
 }

@@ -29,11 +29,17 @@ internal fun PlaybackViewModel.handleAudioFocusPaused(permanent: Boolean) {
     val engine = permanent && engineOwnsPlayback
     val noEcho = engine || (permanent && AppSettings.preferredAudioSource.value != null)
     if (engine) OfflinePlayer.pausedByPlayer()
-    if (!isStreaming.value) return
+    if (!isStreaming.value) {
+        LokiLogger.i("AudioFocus", "Focus loss with no stream here (engine=$engineOwnsPlayback): nothing to report")
+        return
+    }
     // Decided per loss: a permanent loss or an unplugged headphone never sees a regain, so a
     // value left over from one of those must not speak for the next loss.
     pausedByFocusLoss = !wasPaused
-    if (!pausedByFocusLoss) return
+    if (!pausedByFocusLoss) {
+        LokiLogger.i("AudioFocus", "Focus loss while already paused: nothing to report, nothing to resume")
+        return
+    }
     if (noEcho) {
         if (!engine) {
             _playback.value = _playback.value.copy(isPlaying = false, isPaused = true)

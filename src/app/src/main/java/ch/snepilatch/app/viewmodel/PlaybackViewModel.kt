@@ -1117,7 +1117,7 @@ class PlaybackViewModel(
         // Listening along to a jam: the engine follows the jam's play itself, from its own audio.
         if (JamListenAlong.active.value) return
         // Another device playing is no reason to start the track preloaded here.
-        if (!isStreaming.value && !preload.holds) {
+        if (!isStreaming.value && !preload.holds && forThisDevice) {
             LokiLogger.i(TAG, "Spfy: play at ${positionMs}ms")
             MusicPlaybackService.instance?.syncPlay(positionMs)
         } else if (isStreaming.value && _playback.value.isPaused) {

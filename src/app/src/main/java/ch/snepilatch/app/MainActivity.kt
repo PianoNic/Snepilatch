@@ -17,11 +17,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Surface
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import ch.snepilatch.app.logic.playback.AutoPlayRequest
-import ch.snepilatch.app.logic.playback.MediaButtonReceiver
 import ch.snepilatch.app.logic.playback.MusicPlaybackService
-import ch.snepilatch.app.logic.shared.AccountStore
-import ch.snepilatch.app.logic.shared.SessionResume
 import ch.snepilatch.app.logic.shared.StartupCache
 import ch.snepilatch.app.viewmodel.handleDeepLink
 import ch.snepilatch.app.logic.shared.SessionHolder
@@ -33,11 +29,13 @@ import ch.snepilatch.app.ui.theme.SnepilatchBlack
 import ch.snepilatch.app.logic.shared.UpdateInfo
 import ch.snepilatch.app.logic.shared.UpdateService
 import ch.snepilatch.app.logic.shared.loadCookies
-import ch.snepilatch.app.logic.download.DownloadFolder
 import ch.snepilatch.app.logic.download.DownloadNotifier
-import ch.snepilatch.app.logic.download.Downloads
 import ch.snepilatch.app.logic.shared.AppSettings
+import ch.snepilatch.app.viewmodel.AppStores
+import ch.snepilatch.app.viewmodel.LivePlayback
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
+import androidx.lifecycle.viewmodel.initializer
+import androidx.lifecycle.viewmodel.viewModelFactory
 import androidx.lifecycle.lifecycleScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -47,7 +45,8 @@ import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicBoolean
 
 class MainActivity : ComponentActivity() {
-    private val vm: PlaybackViewModel by viewModels()
+    // A headphone press may have built it already, with no screen (#1258).
+    private val vm: PlaybackViewModel by viewModels { viewModelFactory { initializer { LivePlayback.adopt() } } }
     private val pendingDeepLink = MutableStateFlow<Uri?>(null)
 
     // A resume that follows a pause is a return to the foreground. The first resume is the start,
@@ -64,9 +63,6 @@ class MainActivity : ComponentActivity() {
     companion object {
         // Process-scoped so the update check fires once per app start, not per Activity recreation.
         private val updateChecked = AtomicBoolean(false)
-
-        // Process-scoped too: a press read from the intent must outlive a rotation before the session is up.
-        private val autoPlay = AutoPlayRequest()
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -84,16 +80,6 @@ class MainActivity : ComponentActivity() {
             intent.removeExtra(DownloadNotifier.EXTRA_OPEN_DOWNLOADS)
             pendingOpenDownloads.value = true
         }
-        if (intent.hasExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY)) {
-            val ticket = intent.getStringExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY)
-            intent.removeExtra(MediaButtonReceiver.EXTRA_AUTO_PLAY)
-            if (AutoPlayRequest.Ticket.redeem(ticket)) autoPlay.offer()
-        }
-    }
-
-    /** Plays, or does nothing when something already plays; a press must never pause (#1024). */
-    private fun playIfAsked(initialized: Boolean) {
-        if (autoPlay.take(initialized)) vm.resumePlayback()
     }
 
     override fun onPause() {
@@ -157,19 +143,13 @@ class MainActivity : ComponentActivity() {
 
             val context = this@MainActivity
             LaunchedEffect(Unit) {
-                AppSettings.load(context)
-                AccountStore.init(context)
-                SessionResume.init(context)
+                AppStores.load(context)
                 // Off the main thread: opening the database and reading the index is disk work, and
                 // this effect runs on the UI dispatcher. Deliberately no prune here — validating every
                 // downloaded row costs one content-resolver round trip each, which would grow into a
                 // stall at startup. AudioSourceResolver.localOrNull already drops a row whose file has
                 // gone, at the moment it matters.
                 withContext(Dispatchers.IO) {
-                    Downloads.init(context)
-                    DownloadFolder.load(context)
-                    ch.snepilatch.app.logic.download.LocalFiles.load(context)
-                    ch.snepilatch.app.logic.playback.RecentPlays.load(context)
                     // Only a folder listing; tells the user if it holds songs the index does not know (#930).
                     ch.snepilatch.app.logic.download.FolderScan.check(context)
                     // A download lives in viewModelScope, so one killed with the app never cleared its
@@ -224,16 +204,7 @@ class MainActivity : ComponentActivity() {
                 if (initialized) {
                     MusicPlaybackService.serviceReady.first { it }
                     vm.wireServiceControls()
-                    playIfAsked(initialized)
                 }
-            }
-
-            // A press while the app is open but its service has stopped. Not keyed on `initialized`, so
-            // before the session is up this leaves the request to the effect above. It does not wait for
-            // serviceReady: nothing would start the service, and the resume starts it and rewires it.
-            val autoPlayPending by autoPlay.pending.collectAsState()
-            LaunchedEffect(autoPlayPending) {
-                if (autoPlayPending) playIfAsked(initialized)
             }
 
             // Handle deep links reactively (works for both initial launch and onNewIntent)

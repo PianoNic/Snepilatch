@@ -477,7 +477,9 @@ fun DetailScreen(vm: PlaybackViewModel) {
 
         // Tracks
         if (fullLength) {
-            items(detail.totalCount, key = ::scrollbarRowKey) { index ->
+            // Read again here, not from fullLength: this lambda reruns on its own when detail changes,
+            // and a total that turned unknown (-1) in between crashed the list.
+            items(detail.totalCount.coerceAtLeast(0), key = ::scrollbarRowKey) { index ->
                 val track = detail.tracks.getOrNull(index) ?: jumpedRows[index]
                 if (track == null) {
                     TrackRowSkeleton()

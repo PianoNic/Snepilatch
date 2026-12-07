@@ -4,23 +4,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.view.KeyEvent
-import ch.snepilatch.app.MainActivity
 import ch.snepilatch.app.logic.shared.LokiLogger
 import ch.snepilatch.app.logic.shared.loadCookies
+import ch.snepilatch.app.viewmodel.HeadlessStart
 
 /**
  * Receives hardware media-button intents (Bluetooth headphones, wired headset
  * button, car infotainment) when the app process is cold.
  *
  * When the system routes `ACTION_MEDIA_BUTTON` here with a KEYCODE_MEDIA_PLAY
- * (or PLAY_PAUSE / HEADSETHOOK), we launch MainActivity with an autoplay flag.
- * The activity drives the normal ViewModel initialization path, then triggers
- * the same cold-start play protocol a user tap would. That flashes the UI
- * briefly on headphone press — the same thing the official Spfy app does.
+ * (or PLAY_PAUSE / HEADSETHOOK), we start the player service and play without a
+ * screen ([HeadlessStart]). Opening MainActivity from here is blocked by Android
+ * (a background activity start), so the press did nothing (#1258). A media button
+ * broadcast may start a foreground service, which is all this needs.
  *
  * We only do this when the user has saved cookies, i.e. they're logged in.
- * Otherwise there's nothing to resume and launching the activity would just
- * dump them on the login screen, which is worse than doing nothing.
  */
 class MediaButtonReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
@@ -49,16 +47,12 @@ class MediaButtonReceiver : BroadcastReceiver() {
             return
         }
 
-        LokiLogger.i(TAG, "Cold media-button press (keyCode=$code), launching MainActivity with autoplay")
-        val launch = Intent(context, MainActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-            putExtra(EXTRA_AUTO_PLAY, AutoPlayRequest.Ticket.issue())
-        }
-        context.startActivity(launch)
+        LokiLogger.i(TAG, "Cold media-button press (keyCode=$code), starting playback without the app")
+        context.startForegroundService(Intent(context, MusicPlaybackService::class.java))
+        HeadlessStart.play(context)
     }
 
     companion object {
         private const val TAG = "MediaButtonReceiver"
-        const val EXTRA_AUTO_PLAY = "ch.snepilatch.app.EXTRA_AUTO_PLAY"
     }
 }

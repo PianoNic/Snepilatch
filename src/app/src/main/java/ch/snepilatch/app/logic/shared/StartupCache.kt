@@ -5,6 +5,12 @@ import ch.snepilatch.app.BuildConfig
 import ch.snepilatch.app.data.PlaybackUiState
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChangedBy
+import kotlinx.coroutines.launch
 import java.io.File
 import java.lang.reflect.Type
 
@@ -60,6 +66,17 @@ object StartupCache {
 
     fun savePlayback(state: PlaybackUiState) {
         if (state.track != null && !state.isAd) write(PLAYBACK_FILE, state)
+    }
+
+    /**
+     * Saves the mini player's track on every track change and every play or pause (#1270). Saving only
+     * when the screen was left kept the song shown then, while playback went on in the background, and
+     * the next launch opened on it.
+     */
+    fun follow(scope: CoroutineScope, playback: StateFlow<PlaybackUiState>, io: CoroutineDispatcher = Dispatchers.IO) {
+        scope.launch(io) {
+            playback.distinctUntilChangedBy { it.track?.uri to it.isPaused }.collect { savePlayback(it) }
+        }
     }
 
     private const val TAG = "StartupCache"

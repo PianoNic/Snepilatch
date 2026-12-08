@@ -264,6 +264,14 @@
     <!-- Queue Screen -->
     <string name="queue_next_up">Next up</string>
     <string name="queue_next_in_queue">Next in queue</string>
+    <string name="queue_clear">Clear queue</string>
+    <string name="queue_clear_message">This cannot be undone</string>
+    <string name="queue_clear_yes">Yes</string>
+    <plurals name="queue_clear_title">
+        <item quantity="one">Clear this from your queue?</item>
+        <item quantity="other">Clear these from your queue?</item>
+    </plurals>
+    <string name="queue_clear_failed">Could not clear the queue</string>
     <string name="queue_remove">Remove from queue</string>
     <string name="queue_reorder">Reorder</string>
     <string name="queue_empty">Queue is empty</string>

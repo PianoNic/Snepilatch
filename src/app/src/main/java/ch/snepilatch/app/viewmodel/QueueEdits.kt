@@ -287,3 +287,23 @@ fun PlaybackViewModel.playNext(trackUri: String) {
         }
     }
 }
+
+/**
+ * Removes every song added to the queue and keeps the context and autoplay (#1279), as the web
+ * player's clearQueue does.
+ */
+fun PlaybackViewModel.clearQueue() {
+    viewModelScope.launch {
+        try {
+            val pc = SessionHolder.player ?: return@launch
+            val done = queueWrite { pc.clearQueue() }
+            LokiLogger.i("QueueEdits", "Clear queue: ${if (done) "cleared" else "not written"}")
+            if (done) refreshQueue() else AppMessages.show(R.string.queue_clear_failed)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LokiLogger.e("QueueEdits", "clearQueue", e)
+            AppMessages.show(R.string.queue_clear_failed)
+        }
+    }
+}

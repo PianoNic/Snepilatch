@@ -1,5 +1,6 @@
 package ch.snepilatch.app.ui.screens
 
+import androidx.compose.animation.core.VisibilityThreshold
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectDragGestures
@@ -248,7 +249,7 @@ private fun QueueList(
                     onClick = { tap(entry.first, entry.second, i) },
                     onRemove = { vm.removeFromQueue(entry.second) },
                     onAdd = null,
-                    modifier = Modifier.animateItem(),
+                    modifier = rowAnimation(entry.first == dragKey),
                 )
             }
         }
@@ -263,7 +264,7 @@ private fun QueueList(
                     onClick = { tap(entry.first, entry.second, queuedCount + i) },
                     onRemove = { vm.removeFromQueue(entry.second) },
                     onAdd = ({ vm.addToQueue(entry.second.uri) }).takeIf { canAddToQueue },
-                    modifier = Modifier.animateItem(),
+                    modifier = rowAnimation(entry.first == dragKey),
                 )
             }
         }
@@ -474,3 +475,20 @@ private fun ClearQueueDialog(visible: Boolean, count: Int, onConfirm: () -> Unit
         },
     )
 }
+
+/**
+ * Rows glide into place, except the one under the finger (#1282). The preview reorders the list during
+ * the drag, and the dragged row's own placement animation fought the offset that keeps it under the
+ * finger: it lagged, jumped and slid over its neighbours.
+ */
+private fun androidx.compose.foundation.lazy.LazyItemScope.rowAnimation(dragged: Boolean): Modifier =
+    Modifier.animateItem(
+        placementSpec = if (dragged) {
+            null
+        } else {
+            androidx.compose.animation.core.spring(
+                stiffness = androidx.compose.animation.core.Spring.StiffnessMediumLow,
+                visibilityThreshold = androidx.compose.ui.unit.IntOffset.VisibilityThreshold,
+            )
+        },
+    )

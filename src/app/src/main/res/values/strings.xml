@@ -28,6 +28,8 @@
     <!-- Player -->
     <string name="now_playing">Now playing</string>
     <string name="add_to_queue">Add to Queue</string>
+    <string name="play_next">Play Next</string>
+    <string name="playing_next">Playing next</string>
     <string name="add_to_playlist">Add to Playlist</string>
     <string name="remove_from_playlist">Remove from this Playlist</string>
     <string name="go_to_song_radio">Go to song radio</string>

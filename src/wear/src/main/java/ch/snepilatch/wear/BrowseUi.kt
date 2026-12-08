@@ -132,6 +132,7 @@ private fun HomeHeader(onSearch: () -> Unit, onLibrary: () -> Unit, onDownloads:
             Pill(R.drawable.ic_library, stringResource(R.string.library), onLibrary, Modifier.weight(1f))
         }
         Pill(R.drawable.ic_download, stringResource(R.string.downloads), onDownloads, Modifier.fillMaxWidth().padding(top = 4.dp))
+        EqualizerSwitch(Modifier.fillMaxWidth().padding(top = 4.dp))
     }
 }
 
@@ -139,6 +140,24 @@ private fun HomeHeader(onSearch: () -> Unit, onLibrary: () -> Unit, onDownloads:
 private fun Pill(icon: Int, label: String, onClick: () -> Unit, modifier: Modifier, tint: Color = Color.White) {
     Button(onClick = onClick, modifier = modifier, colors = ButtonDefaults.buttonColors(containerColor = PILL, contentColor = Color.White)) {
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) { Icon(painterResource(icon), label, tint = tint) }
+    }
+}
+
+/** The headphone EQ on or off, with what it costs; disabled with a note while no curve is stored. */
+@Composable
+private fun EqualizerSwitch(modifier: Modifier) {
+    val curve by WatchEq.curve.collectAsStateWithLifecycle()
+    val on by WatchEq.enabled.collectAsStateWithLifecycle()
+    Button(
+        onClick = { WatchEq.setEnabled(!on) },
+        modifier = modifier,
+        enabled = curve != null,
+        colors = ButtonDefaults.buttonColors(containerColor = PILL, contentColor = Color.White),
+        secondaryLabel = {
+            Text(stringResource(if (curve == null) R.string.equalizer_none else R.string.equalizer_note), color = SECONDARY_TEXT)
+        },
+    ) {
+        Text(stringResource(if (on && curve != null) R.string.equalizer_on else R.string.equalizer_off))
     }
 }
 

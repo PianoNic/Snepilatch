@@ -36,6 +36,7 @@ class MainActivity : ComponentActivity() {
         lifecycle.addObserver(ambientObserver)
         // In the foreground, so the player service may start; Media3 keeps it there while it plays.
         startService(Intent(this, WatchPlaybackService::class.java))
+        WatchEq.importDevFile(this)
         val cookies = WatchPrefs.loadCookies(this) ?: WatchPrefs.importDevCookieFile(this)
         if (cookies != null) WatchPlayback.start(this, cookies)
         handle(intent)

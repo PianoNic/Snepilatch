@@ -415,6 +415,15 @@ private fun QueueModes(np: WatchPlayback.NowPlaying, accent: Color, onTimer: () 
                 tint = if (np.repeat != "off") accent else Color.White,
             )
         }
+        val curve by WatchEq.curve.collectAsStateWithLifecycle()
+        val eqOn by WatchEq.enabled.collectAsStateWithLifecycle()
+        IconButton(onClick = { WatchEq.setEnabled(!eqOn) }, enabled = curve != null) {
+            Icon(
+                painterResource(R.drawable.ic_equalizer),
+                stringResource(R.string.equalizer),
+                tint = if (eqOn && curve != null) accent else Color.White,
+            )
+        }
         IconButton(onClick = onTimer) {
             Icon(
                 painterResource(R.drawable.ic_timer),

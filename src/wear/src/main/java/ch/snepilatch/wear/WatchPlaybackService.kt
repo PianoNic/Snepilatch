@@ -2,6 +2,7 @@ package ch.snepilatch.wear
 
 import android.app.PendingIntent
 import android.content.Intent
+import android.media.AudioManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -49,6 +50,8 @@ class WatchPlaybackService : MediaSessionService() {
             .experimentalSetDynamicSchedulingEnabled(WatchAudio.switches.dynamicScheduling)
             .setLoadControl(loadControl())
             .build()
+        // A session of its own from the start, so the EQ can be on it before the first track plays.
+        exo.audioSessionId = getSystemService(AudioManager::class.java).generateAudioSessionId()
         WatchAudio.configure(exo)
         exo.addListener(WatchStream.listener)
         val open = PendingIntent.getActivity(
@@ -69,6 +72,10 @@ class WatchPlaybackService : MediaSessionService() {
             .build()
         session = built
         addSession(built)
+        WatchEq.bind(exo)
+        exo.addListener(object : Player.Listener {
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = WatchEq.sessionChanged()
+        })
         WatchStream.attach(exo)
         LokiLogger.i(TAG, "Player service up, session added")
     }
@@ -97,6 +104,7 @@ class WatchPlaybackService : MediaSessionService() {
 
     override fun onDestroy() {
         LokiLogger.i(TAG, "left foreground (service destroyed)")
+        WatchEq.unbind()
         WatchStream.detach()
         session?.run {
             player.release()

@@ -33,6 +33,24 @@ object WatchAudio {
     // Offload is turned off for the rest of the process once it stalls a track.
     @Volatile private var offloadOn = false
 
+    // Whether the offload preference was set at all yet, so the first call always sets it.
+    @Volatile private var configured = false
+
+    // Set once offload stalled a track: it stays off for the rest of the process.
+    @Volatile private var stalled = false
+
+    /**
+     * Offload on when [allowed] (the EQ is off), the switch is on and it has not stalled; else off.
+     * A change reaches the playing track too: ExoPlayer moves it at its position.
+     */
+    @OptIn(UnstableApi::class)
+    fun setOffloadAllowed(player: ExoPlayer, allowed: Boolean) {
+        val on = allowed && switches.offload && !stalled
+        if (on == offloadOn && configured) return
+        configured = true
+        setOffload(player, if (on) AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED else AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
+    }
+
     // Buffered ahead of the position while still buffering, with nothing more loading: the audio is
     // there but the offloaded sink does not take it.
     private const val STALL_AHEAD_MS = 5_000L
@@ -81,7 +99,7 @@ object WatchAudio {
     /** Offload on where the format allows it (and the switch does); gapless and speed changes are not required of it. */
     @OptIn(UnstableApi::class)
     fun configure(player: ExoPlayer) {
-        if (switches.offload) setOffload(player, AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
+        setOffloadAllowed(player, allowed = !WatchEq.active)
         player.addAudioOffloadListener(object : ExoPlayer.AudioOffloadListener {
             override fun onOffloadedPlayback(offloadedPlayback: Boolean) {
                 offloaded = offloadedPlayback
@@ -113,6 +131,7 @@ object WatchAudio {
         val ahead = player.bufferedPosition - player.currentPosition
         if (ahead < STALL_AHEAD_MS) return
         LokiLogger.w(TAG, "offload stalled at ${player.currentPosition}ms with ${ahead}ms buffered, decoding instead from here on")
+        stalled = true
         setOffload(player, AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
     }
 

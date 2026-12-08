@@ -26,6 +26,7 @@ class WearApp : Application() {
         })
         WatchOutput.watch(this)
         WatchAudio.init(this)
+        WatchEq.init(this)
         WatchPlayback.init(this)
         WatchStream.init(this)
         WatchDownloads.init(this)

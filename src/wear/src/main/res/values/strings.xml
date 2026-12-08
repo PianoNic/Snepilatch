@@ -38,6 +38,11 @@
     <string name="sleep_minutes">%1$d min</string>
     <string name="sleep_end_of_track">End of track</string>
     <string name="volume_level">Volume %1$d%%</string>
+    <string name="equalizer">Equalizer</string>
+    <string name="equalizer_on">Equalizer: on</string>
+    <string name="equalizer_off">Equalizer: off</string>
+    <string name="equalizer_note">Uses more battery</string>
+    <string name="equalizer_none">No curve stored yet</string>
     <string name="output_speaker">Watch speaker</string>
     <string name="output_prompt">Connect headphones to listen</string>
     <string name="output_choose">Choose headphones</string>

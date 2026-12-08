@@ -69,6 +69,7 @@ class PlaybackTestRig {
      */
     fun seedStreaming(positionMs: Long = 0L, isPaused: Boolean = false, hasLoadedMedia: Boolean = true) {
         vm.isStreaming.value = true
+        vm.thisDeviceActive = true // a phone that streams is the one Spfy names, unless a test says otherwise
         // Streaming and "ExoPlayer still holds the media" are separate facts; resume checks the second
         // one. Default to loaded so this stays "we are playing normally", and pass false for the case
         // where the service lost the media while the flag stayed set.

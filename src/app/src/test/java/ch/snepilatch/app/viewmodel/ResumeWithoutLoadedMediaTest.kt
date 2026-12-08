@@ -56,4 +56,20 @@ class ResumeWithoutLoadedMediaTest {
         verify(exactly = 1) { rig.service.syncPlay(42_000) }
         coVerify(exactly = 1) { rig.player.localResume(42_000) }
     }
+
+    /**
+     * #1268: after a long pause Spfy names no active device. The loaded track must not just resume
+     * locally, unclaimed, or Kotify ignores its end; it is claimed as the cold start does.
+     */
+    @Test
+    fun resumeWhileSpfyNamesNoActiveDevice_doesNotTakeTheHotPath() {
+        rig.seedStreaming(positionMs = 42_000, isPaused = true, hasLoadedMedia = true)
+        rig.vm.thisDeviceActive = false
+
+        rig.vm.togglePlayPause()
+        runBlocking { rig.vm.awaitCommandForTest() }
+
+        verify(exactly = 0) { rig.service.syncPlay(any()) }
+        coVerify(exactly = 0) { rig.player.localResume(any()) }
+    }
 }

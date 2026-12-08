@@ -477,6 +477,9 @@ class PlaybackViewModel(
     // they're meaningless when the active device is someone else's — those cases need a real command.
     @Volatile private var foreignDeviceActive = false
 
+    /** The last cluster named this phone the active device; see [setPlaying]. Internal for the test rig. */
+    @Volatile internal var thisDeviceActive = false
+
     private val playlistNameCache = mutableMapOf<String, String>()
     private val contextNameCache = mutableMapOf<String, String>()
 
@@ -1486,6 +1489,7 @@ class PlaybackViewModel(
         LokiLogger.d(TAG, "Transfer check: streaming=${isStreaming.value} hasActive=${state.has_active_device} isOurs=${state.is_active_device}")
         val wasForeignDeviceActive = foreignDeviceActive
         foreignDeviceActive = state.has_active_device && !state.is_active_device
+        thisDeviceActive = state.is_active_device
         // A recovery has already cleared the stream, so the check below no longer sees it. Only the
         // transfer itself counts: a lagging push after a hand-back here still names the other device.
         if (foreignDeviceActive && !wasForeignDeviceActive) recovery?.second?.cancel()
@@ -1712,7 +1716,9 @@ class PlaybackViewModel(
                     // nothing clears the flag when that happens. Resuming on the flag alone flipped the
                     // UI to playing and reported the position to Spfy while `syncPlay` silently
                     // returned — a play button that did nothing, however many times it was tapped.
-                    val canResumeLoaded = isStreaming.value &&
+                    // Spfy no longer naming this phone (a long pause drops it) means the loaded track plays
+                    // unclaimed: claim it as the cold start does, as the web player does from a fake state (#1268).
+                    val canResumeLoaded = isStreaming.value && thisDeviceActive &&
                         withContext(Dispatchers.Main) { MusicPlaybackService.instance?.hasLoadedMedia() == true }
                     if (canResumeLoaded) {
                         // Hot path: ExoPlayer is already loaded — flip the UI to playing
@@ -1724,7 +1730,7 @@ class PlaybackViewModel(
                         if (isStreaming.value) {
                             // The stream is gone underneath us; drop the claim so the cold start below
                             // reloads rather than trusting what it finds.
-                            LokiLogger.w(TAG, "resume: streaming flag set but ExoPlayer has no media — cold starting")
+                            LokiLogger.w(TAG, "resume: stream not playable here (active=$thisDeviceActive) — cold starting")
                             isStreaming.value = false
                             currentStreamUri = null
                         }

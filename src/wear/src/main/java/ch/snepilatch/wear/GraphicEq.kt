@@ -3,6 +3,16 @@ package ch.snepilatch.wear
 import kotlin.math.ln
 import kotlin.math.pow
 
+/** Whether the effect on [effect] must move to [player], the session the audio now plays on. */
+internal fun needsReattach(effect: Int?, player: Int, active: Boolean): Boolean =
+    active && player != UNSET_SESSION && effect != player
+
+/** The effect sits on the session the player plays on. */
+internal fun sameSession(effect: Int, player: Int): Boolean = effect == player
+
+/** Media3's C.AUDIO_SESSION_ID_UNSET, kept here so the rule above needs no Media3 on a unit test. */
+internal const val UNSET_SESSION = 0
+
 /**
  * A headphone curve in AutoEq's GraphicEQ format: `GraphicEQ: 20 0.0; 21 0.5; ...; 19871 -2.0`,
  * frequency in Hz and gain in dB, frequencies rising.

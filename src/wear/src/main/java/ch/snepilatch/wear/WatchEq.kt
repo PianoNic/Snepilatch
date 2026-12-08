@@ -39,6 +39,9 @@ object WatchEq {
     private var player: ExoPlayer? = null
     private var effect: AudioEffect? = null
 
+    // The session the effect sits on; it must be the one the player's audio track plays on.
+    private var effectSession: Int? = null
+
     /** On and with a curve: what decides the effect and the offload. */
     val active: Boolean get() = enabledFlow.value && curveFlow.value != null
 
@@ -85,24 +88,37 @@ object WatchEq {
         player = null
     }
 
-    /** The effect on or off for [exo]'s session, and offload the other way round. Main thread. */
-    fun apply(exo: ExoPlayer) {
+    /**
+     * The effect on or off for [session] (the player's, unless the audio renderer just reported a
+     * new one), and offload the other way round. Main thread.
+     */
+    fun apply(exo: ExoPlayer, session: Int = exo.audioSessionId) {
         release()
         WatchAudio.setOffloadAllowed(exo, allowed = !active)
         LokiLogger.i(TAG, if (active) "on, offload off" else "off, offload on")
         val eq = curveFlow.value?.takeIf { active } ?: return
-        val session = exo.audioSessionId.takeIf { it != C.AUDIO_SESSION_ID_UNSET } ?: return
+        if (session == C.AUDIO_SESSION_ID_UNSET) return
         effect = runCatching { dynamics(session, eq) }
             .onFailure { LokiLogger.w(TAG, "DynamicsProcessing unavailable (${it.message}), using the Equalizer") }
             .getOrNull()
             ?: runCatching { equalizer(session, eq) }
                 .onFailure { LokiLogger.e(TAG, "No equalizer on this watch: ${it.message}") }
                 .getOrNull()
+        if (effect == null) return
+        effectSession = session
+        val playerSession = exo.audioSessionId
+        LokiLogger.i(TAG, "attached to session $session (player session $playerSession)")
+        if (!sameSession(session, playerSession)) LokiLogger.w(TAG, "the effect's session $session is not the player's $playerSession")
     }
 
-    /** Re-attached when ExoPlayer's audio session changes. */
-    fun sessionChanged() {
-        player?.let(::apply)
+    /**
+     * The player or its audio renderer moved to [session]: the effect moves with it. The renderer's
+     * report is the one that counts, it is the session the audio track is built on.
+     */
+    fun sessionChanged(session: Int) {
+        val exo = player ?: return
+        LokiLogger.i(TAG, "player audio session is now $session (effect on ${effectSession ?: "none"})")
+        if (needsReattach(effectSession, session, active)) apply(exo, session)
     }
 
     private fun dynamics(session: Int, eq: GraphicEq): AudioEffect {
@@ -145,6 +161,7 @@ object WatchEq {
     private fun release() {
         effect?.release()
         effect = null
+        effectSession = null
     }
 
     private fun curveFile() = File(File(appContext.filesDir, DIR), CURVE)

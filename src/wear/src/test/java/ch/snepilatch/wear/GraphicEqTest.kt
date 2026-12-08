@@ -1,6 +1,7 @@
 package ch.snepilatch.wear
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -47,6 +48,17 @@ class GraphicEqTest {
         assertEquals(20_000f, bands.last().cutoffHz, 1f)
         assertTrue(bands.zipWithNext().all { (a, b) -> b.cutoffHz > a.cutoffHz })
         assertTrue(bands.all { it.centreHz < it.cutoffHz })
+    }
+
+    @Test
+    fun theEffectFollowsThePlayersSession() {
+        // The bug seen on the watch: the effect on 553, the audio on 561.
+        assertTrue(needsReattach(effect = 553, player = 561, active = true))
+        assertFalse(sameSession(553, 561))
+        assertFalse(needsReattach(effect = 561, player = 561, active = true))
+        assertTrue(needsReattach(effect = null, player = 561, active = true))
+        assertFalse(needsReattach(effect = null, player = UNSET_SESSION, active = true))
+        assertFalse(needsReattach(effect = 553, player = 561, active = false))
     }
 
     @Test

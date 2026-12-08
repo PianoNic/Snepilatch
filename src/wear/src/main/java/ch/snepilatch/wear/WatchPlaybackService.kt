@@ -2,7 +2,6 @@ package ch.snepilatch.wear
 
 import android.app.PendingIntent
 import android.content.Intent
-import android.media.AudioManager
 import androidx.annotation.OptIn
 import androidx.media3.common.AudioAttributes
 import androidx.media3.common.C
@@ -11,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.analytics.AnalyticsListener
 import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
@@ -50,8 +50,8 @@ class WatchPlaybackService : MediaSessionService() {
             .experimentalSetDynamicSchedulingEnabled(WatchAudio.switches.dynamicScheduling)
             .setLoadControl(loadControl())
             .build()
-        // A session of its own from the start, so the EQ can be on it before the first track plays.
-        exo.audioSessionId = getSystemService(AudioManager::class.java).generateAudioSessionId()
+        // The session is ExoPlayer's own: the EQ follows whatever it reports (a session set here was
+        // not the one its audio track ended up on, so the effect sat on an empty session).
         WatchAudio.configure(exo)
         exo.addListener(WatchStream.listener)
         val open = PendingIntent.getActivity(
@@ -74,7 +74,11 @@ class WatchPlaybackService : MediaSessionService() {
         addSession(built)
         WatchEq.bind(exo)
         exo.addListener(object : Player.Listener {
-            override fun onAudioSessionIdChanged(audioSessionId: Int) = WatchEq.sessionChanged()
+            override fun onAudioSessionIdChanged(audioSessionId: Int) = WatchEq.sessionChanged(audioSessionId)
+        })
+        exo.addAnalyticsListener(object : AnalyticsListener {
+            override fun onAudioSessionIdChanged(eventTime: AnalyticsListener.EventTime, audioSessionId: Int) =
+                WatchEq.sessionChanged(audioSessionId)
         })
         WatchStream.attach(exo)
         LokiLogger.i(TAG, "Player service up, session added")

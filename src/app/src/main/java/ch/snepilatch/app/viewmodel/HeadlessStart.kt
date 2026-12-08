@@ -16,7 +16,9 @@ import ch.snepilatch.app.logic.shared.loadCookies
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -40,6 +42,9 @@ object LivePlayback {
         this.vm = vm
         vm.addCloseable { if (this.vm === vm) this.vm = null }
         StartupCache.follow(vm.viewModelScope, vm.playback)
+        vm.viewModelScope.launch {
+            vm.playback.map { it.track }.distinctUntilChangedBy { it?.uri }.collect { LyricsCache.prefetch(it) }
+        }
     }
 
     /** For the Activity's ViewModel factory: the headless one if there is one, else a new one. */

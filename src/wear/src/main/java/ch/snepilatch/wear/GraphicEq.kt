@@ -4,7 +4,7 @@ import kotlin.math.ln
 import kotlin.math.pow
 
 /**
- * A headphone curve in AutoEq's GraphicEQ format: `GraphicEQ: 20 0.0; 21 0.0; ...; 19871 -8.0`,
+ * A headphone curve in AutoEq's GraphicEQ format: `GraphicEQ: 20 0.0; 21 0.5; ...; 19871 -2.0`,
  * frequency in Hz and gain in dB, frequencies rising.
  */
 class GraphicEq(val points: List<Point>) {

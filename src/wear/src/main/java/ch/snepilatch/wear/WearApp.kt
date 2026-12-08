@@ -18,11 +18,16 @@ class WearApp : Application() {
             )
         }
         Logger.setLogBackend(object : LogBackend {
-            override var isDebugEnabled: Boolean = BuildConfig.DEBUG
+            // Off on the watch even in debug builds: Kotify's debug lines are frequent, and the CPU is small.
+            override var isDebugEnabled: Boolean = false
             override fun info(msg: String) { LokiLogger.i("Kotify", msg) }
             override fun error(msg: String) { LokiLogger.e("Kotify", msg) }
             override fun debug(msg: String) { if (isDebugEnabled) LokiLogger.d("Kotify", msg) }
         })
         WatchOutput.watch(this)
+        WatchPlayback.init(this)
+        WatchStream.init(this)
+        WatchDownloads.init(this)
+        WatchDownloads.schedule()
     }
 }

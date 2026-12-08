@@ -1,73 +1,88 @@
 package ch.snepilatch.wear
 
-import android.content.Context
-import android.media.AudioManager
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableLongStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.foundation.background
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
-import androidx.lifecycle.Lifecycle
-import androidx.lifecycle.compose.LocalLifecycleOwner
-import androidx.lifecycle.repeatOnLifecycle
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.wear.compose.foundation.pager.VerticalPager
+import androidx.wear.compose.foundation.pager.rememberPagerState
 import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.CircularProgressIndicator
-import androidx.wear.compose.material3.FilledIconButton
-import androidx.wear.compose.material3.Icon
-import androidx.wear.compose.material3.IconButton
 import androidx.wear.compose.material3.MaterialTheme
 import androidx.wear.compose.material3.Text
-import coil.compose.AsyncImage
-import kotlinx.coroutines.delay
+import androidx.wear.compose.material3.VerticalPageIndicator
 import kotlinx.coroutines.launch
 
-// The progress ring's refresh, at most this often and only while the screen is on and interactive.
-private const val POSITION_REFRESH_MS = 1_000L
-private const val COVER_DP = 36
 private val AMBIENT_TEXT = Color(0xFF9E9E9E)
+private const val PAGES = 2
+private const val NOW_PLAYING_PAGE = 0
 
-/** Pure black everywhere (OLED); [ambient] shows only the title and artist, and nothing moves. */
+/**
+ * The watch app: now playing above Home on a vertical pager, as the official watch app lays it out.
+ * Black everywhere for OLED; [ambient] shows only the title and artist, and nothing moves.
+ */
 @Composable
 fun WatchApp(ambient: Boolean) {
     MaterialTheme {
         val status by WatchPlayback.status.collectAsState()
         val prompt by WatchOutput.prompt.collectAsState()
+        val downloads by WatchDownloads.savedCount.collectAsState()
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             when {
-                ambient -> AmbientNowPlaying(status == WatchPlayback.Status.READY)
+                ambient -> AmbientNowPlaying(status == WatchPlayback.Status.READY || WatchOffline.active)
                 prompt -> OutputPrompt()
+                // Offline, the downloads still play: the pages open on them without Connect.
+                status != WatchPlayback.Status.SIGNED_OUT && status != WatchPlayback.Status.READY && downloads > 0 -> Pages()
                 status == WatchPlayback.Status.SIGNED_OUT -> SignIn()
-                status == WatchPlayback.Status.CONNECTING -> Connecting()
+                status == WatchPlayback.Status.CONNECTING -> Text(stringResource(R.string.connecting))
                 status == WatchPlayback.Status.FAILED -> Failed()
-                else -> NowPlaying()
+                else -> Pages()
             }
         }
+    }
+}
+
+@Composable
+private fun Pages() {
+    val pager = rememberPagerState(pageCount = { PAGES })
+    val scope = rememberCoroutineScope()
+    Box(Modifier.fillMaxSize()) {
+        // The crown is the volume on now playing and scrolls Home's lists, never the pages.
+        VerticalPager(state = pager, rotaryScrollableBehavior = null) { page ->
+            if (page == NOW_PLAYING_PAGE) {
+                NowPlayingPage(active = pager.currentPage == NOW_PLAYING_PAGE)
+            } else {
+                BrowsePage(onPlayed = { scope.launch { pager.animateScrollToPage(NOW_PLAYING_PAGE) } })
+            }
+        }
+        VerticalPageIndicator(pager, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+@Composable
+private fun AmbientNowPlaying(ready: Boolean) {
+    if (!ready) return
+    val np by WatchPlayback.nowPlaying.collectAsState()
+    val title = np.title ?: return
+    Column(Modifier.padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, color = AMBIENT_TEXT, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        np.artist?.let { Text(it, color = AMBIENT_TEXT, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
 }
 
@@ -93,23 +108,6 @@ private fun SignIn() {
             Text(stringResource(R.string.sign_in_button))
         }
     }
-}
-
-@Composable
-private fun AmbientNowPlaying(ready: Boolean) {
-    if (!ready) return
-    val np by WatchPlayback.nowPlaying.collectAsState()
-    val title = np.title ?: return
-    Column(Modifier.padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-        Text(title, color = AMBIENT_TEXT, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
-        np.artist?.let { Text(it, color = AMBIENT_TEXT, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-    }
-}
-
-// Text only: an indeterminate spinner would animate the whole time it waits.
-@Composable
-private fun Connecting() {
-    Text(stringResource(R.string.connecting))
 }
 
 @Composable
@@ -140,106 +138,4 @@ private fun OutputPrompt() {
             Text(stringResource(R.string.output_use_speaker))
         }
     }
-}
-
-/**
- * Hand-built in the standard Wear media layout (previous, play/pause, next above volume and
- * output), with the progress around the screen's edge and the cover dimmed behind.
- */
-@Composable
-private fun NowPlaying() {
-    val context = LocalContext.current
-    val np by WatchPlayback.nowPlaying.collectAsState()
-    val headphones by WatchOutput.headphones.collectAsState()
-    var position by remember { mutableLongStateOf(0L) }
-    val lifecycle = LocalLifecycleOwner.current.lifecycle
-    // Only while resumed: a screen that goes off pauses the activity, and the ticker with it.
-    LaunchedEffect(np.isPlaying, np.title) {
-        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
-            while (true) {
-                position = WatchPlayback.positionMs()
-                if (!np.isPlaying) break
-                delay(POSITION_REFRESH_MS)
-            }
-        }
-    }
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        val progress = if (np.durationMs > 0) (position.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
-        CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize().padding(2.dp))
-        Column(
-            Modifier.fillMaxWidth().padding(horizontal = 28.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            np.artUrl?.let { url ->
-                AsyncImage(
-                    model = url,
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.size(COVER_DP.dp).clip(CircleShape),
-                )
-            }
-            Text(
-                np.title ?: stringResource(R.string.nothing_playing),
-                style = MaterialTheme.typography.titleSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                textAlign = TextAlign.Center,
-            )
-            np.artist?.let {
-                Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-            np.provider?.let {
-                Text(
-                    stringResource(R.string.playing_from, it),
-                    style = MaterialTheme.typography.labelSmall,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-            }
-            if (np.otherDeviceActive) {
-                Text(stringResource(R.string.playing_on_other), style = MaterialTheme.typography.labelSmall)
-            }
-            Spacer(Modifier.height(6.dp))
-            Transport(np.isPlaying)
-            Spacer(Modifier.height(4.dp))
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onClick = { showVolume(context) }) {
-                    Icon(painterResource(R.drawable.ic_volume), stringResource(R.string.volume))
-                }
-                IconButton(onClick = { WatchOutput.openSwitcher(context) }) {
-                    Icon(painterResource(R.drawable.ic_headphones), stringResource(R.string.output))
-                }
-            }
-            Text(
-                headphones ?: stringResource(R.string.output_speaker),
-                style = MaterialTheme.typography.labelSmall,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-        }
-    }
-}
-
-@Composable
-private fun Transport(isPlaying: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-        IconButton(onClick = { WatchPlayback.previous() }, modifier = Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.ic_skip_previous_rounded), stringResource(R.string.previous))
-        }
-        FilledIconButton(onClick = { WatchPlayback.togglePlay() }, modifier = Modifier.size(56.dp)) {
-            Icon(
-                painterResource(if (isPlaying) R.drawable.ic_pause_rounded else R.drawable.ic_play_arrow_rounded),
-                stringResource(if (isPlaying) R.string.pause else R.string.play),
-            )
-        }
-        IconButton(onClick = { WatchPlayback.next() }, modifier = Modifier.size(48.dp)) {
-            Icon(painterResource(R.drawable.ic_skip_next_rounded), stringResource(R.string.next))
-        }
-    }
-}
-
-/** The system volume panel; crown volume is for later. */
-private fun showVolume(context: Context) {
-    context.getSystemService(AudioManager::class.java)
-        .adjustStreamVolume(AudioManager.STREAM_MUSIC, AudioManager.ADJUST_SAME, AudioManager.FLAG_SHOW_UI)
 }

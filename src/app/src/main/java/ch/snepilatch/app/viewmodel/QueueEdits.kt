@@ -1,5 +1,8 @@
 package ch.snepilatch.app.viewmodel
 
+import ch.snepilatch.app.logic.relay.RelayCommand
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.launch
 import ch.snepilatch.app.R
 import ch.snepilatch.app.logic.relay.RelayJam
 import ch.snepilatch.app.logic.relay.RelayQueueEntry
@@ -242,5 +245,27 @@ internal suspend fun PlaybackViewModel.applyQueue(view: QueueView, songApi: Song
             albumArt = normalizeSpfyImageUrl(d.imageUrl) ?: info.albumArt,
             durationMs = if (d.durationMs > 0) d.durationMs else info.durationMs,
         )
+    }
+}
+
+/**
+ * Puts [trackUri] right after the playing song, in front of what is already queued (#1275). The same
+ * set_queue write as dragging a queued song to the top; Kotify's [kotify.api.playerconnect.PlayerConnect.playNext].
+ */
+fun PlaybackViewModel.playNext(trackUri: String) {
+    // A relay jam has no play-next command: the host gets it as a queued song.
+    if (RelayJam.redirect(RelayCommand(RelayCommand.ADD_TO_QUEUE, uri = trackUri))) return
+    viewModelScope.launch {
+        try {
+            val pc = SessionHolder.player ?: return@launch
+            val done = queueWrite { pc.playNext(trackUri) }
+            LokiLogger.i("QueueEdits", "Play next $trackUri: ${if (done) "queued first" else "not written"}")
+            AppMessages.show(if (done) R.string.playing_next else R.string.error_add_queue)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LokiLogger.e("QueueEdits", "playNext", e)
+            AppMessages.show(R.string.error_add_queue)
+        }
     }
 }

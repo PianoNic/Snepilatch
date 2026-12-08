@@ -26,6 +26,8 @@
     <!-- Player -->
     <string name="now_playing">Сейчас играет</string>
     <string name="add_to_queue">В очередь</string>
+    <string name="play_next">Играть следующим</string>
+    <string name="playing_next">Будет играть следующим</string>
     <string name="add_to_playlist">В плейлист</string>
     <string name="remove_from_playlist">Удалить из плейлиста</string>
     <string name="go_to_song_radio">Радио по треку</string>

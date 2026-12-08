@@ -2,6 +2,8 @@
 
 package ch.snepilatch.app.ui.screens
 
+import androidx.compose.material.icons.rounded.QueuePlayNext
+import ch.snepilatch.app.viewmodel.playNext
 import ch.snepilatch.app.viewmodel.savePlaylist
 import ch.snepilatch.app.viewmodel.followArtist
 import ch.snepilatch.app.viewmodel.likeSong
@@ -368,6 +370,9 @@ private fun SearchTrack.toUnified(vm: PlaybackViewModel, ctx: Context) = Unified
     onClick = { vm.playTrack(toTrackInfo()) },
     track = toTrackInfo(),
     menu = listOf(
+        MenuAction(Icons.Rounded.QueuePlayNext, ctx.getString(R.string.play_next)) {
+            vm.playNext(uri)
+        },
         MenuAction(Icons.AutoMirrored.Rounded.QueueMusic, ctx.getString(R.string.add_to_queue)) {
             vm.addToQueue(uri)
         },

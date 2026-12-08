@@ -36,6 +36,8 @@
     <!-- Player -->
     <string name="now_playing">Lauft grad</string>
     <string name="add_to_queue">I d Wartelischte</string>
+    <string name="play_next">Als Nöchschts spile</string>
+    <string name="playing_next">Wird als Nöchschts gspilt</string>
     <string name="add_to_playlist">I d Playlist iifüege</string>
     <string name="remove_from_playlist">Us dere Playlist uusenäh</string>
     <string name="go_to_song_radio">Zum Song-Radio</string>

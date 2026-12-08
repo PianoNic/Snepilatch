@@ -1,5 +1,7 @@
 package ch.snepilatch.app.ui.shared
 
+import androidx.compose.material.icons.rounded.QueuePlayNext
+import ch.snepilatch.app.viewmodel.playNext
 import ch.snepilatch.app.viewmodel.likeSong
 import ch.snepilatch.app.viewmodel.showPlaylistPickerForTrack
 import androidx.compose.material.icons.Icons
@@ -68,6 +70,10 @@ fun trackMenuActions(
                     }
                 }
             }
+            close()
+        },
+        MenuAction(Icons.Rounded.QueuePlayNext, stringResource(R.string.play_next)) {
+            vm.playNext(track.uri)
             close()
         },
         MenuAction(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.add_to_queue)) {
@@ -141,6 +147,10 @@ private fun episodeMenuActions(
             stringResource(if (saved) R.string.remove_from_your_episodes else R.string.save_to_your_episodes),
         ) {
             detailVm.toggleEpisodeSaved(track.uri)
+            close()
+        },
+        MenuAction(Icons.Rounded.QueuePlayNext, stringResource(R.string.play_next)) {
+            vm.playNext(track.uri)
             close()
         },
         MenuAction(Icons.AutoMirrored.Rounded.QueueMusic, stringResource(R.string.add_to_queue)) {

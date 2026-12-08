@@ -26,6 +26,8 @@
     <!-- Player -->
     <string name="now_playing">Aktueller Titel</string>
     <string name="add_to_queue">Zur Warteschlange</string>
+    <string name="play_next">Als Nächstes spielen</string>
+    <string name="playing_next">Wird als Nächstes gespielt</string>
     <string name="add_to_playlist">Zu Playlist hinzufügen</string>
     <string name="remove_from_playlist">Aus dieser Playlist entfernen</string>
     <string name="go_to_song_radio">Zum Song-Radio</string>

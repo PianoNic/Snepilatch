@@ -8,12 +8,17 @@ import androidx.media3.common.C
 import androidx.media3.common.ForwardingPlayer
 import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import ch.snepilatch.app.logic.shared.LokiLogger
 
 private const val TAG = "WearService"
+private const val MIN_BUFFER_MS = 120_000
+private const val MAX_BUFFER_MS = 300_000
+private const val START_BUFFER_MS = 2_500
+private const val REBUFFER_MS = 5_000
 
 /**
  * Hosts the watch's ExoPlayer and its media session, so playback runs in the foreground and the
@@ -40,7 +45,16 @@ class WatchPlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
+            // The playback loop sleeps until it has work, instead of waking every 10 ms.
+            .experimentalSetDynamicSchedulingEnabled(true)
+            // A big buffer, filled in bursts: the radio and the loading thread sleep in between.
+            .setLoadControl(
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(MIN_BUFFER_MS, MAX_BUFFER_MS, START_BUFFER_MS, REBUFFER_MS)
+                    .build()
+            )
             .build()
+        WatchAudio.configure(exo)
         exo.addListener(WatchStream.listener)
         val open = PendingIntent.getActivity(
             this,
@@ -56,7 +70,11 @@ class WatchPlaybackService : MediaSessionService() {
                 LokiLogger.e(TAG, "Foreground start not allowed: the app was in the background")
             }
         })
-        val built = MediaSession.Builder(this, ConnectPlayer(exo)).setSessionActivity(open).build()
+        // No periodic position pushes to controllers: the position only goes out on real changes.
+        val built = MediaSession.Builder(this, ConnectPlayer(exo))
+            .setSessionActivity(open)
+            .setPeriodicPositionUpdateEnabled(false)
+            .build()
         session = built
         addSession(built)
         WatchStream.attach(exo)

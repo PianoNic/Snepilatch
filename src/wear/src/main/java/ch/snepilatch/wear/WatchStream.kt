@@ -254,6 +254,8 @@ object WatchStream {
                     readyLogged = true
                     LokiLogger.i(TAG, "Stream ready: $loadedUri (playWhenReady=${exo?.playWhenReady}, pos=${exo?.currentPosition}ms)")
                     WatchPlayback.streamReady()
+                    exo?.let(WatchAudio::logTrack)
+                    // Right after the track starts, in one burst, then the network is quiet until the next.
                     lookAhead()
                 }
                 Player.STATE_ENDED -> {

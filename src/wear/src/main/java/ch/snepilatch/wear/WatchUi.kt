@@ -10,7 +10,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
@@ -40,9 +40,9 @@ private const val NOW_PLAYING_PAGE = 0
 @Composable
 fun WatchApp(ambient: Boolean) {
     MaterialTheme {
-        val status by WatchPlayback.status.collectAsState()
-        val prompt by WatchOutput.prompt.collectAsState()
-        val downloads by WatchDownloads.savedCount.collectAsState()
+        val status by WatchPlayback.status.collectAsStateWithLifecycle()
+        val prompt by WatchOutput.prompt.collectAsStateWithLifecycle()
+        val downloads by WatchDownloads.savedCount.collectAsStateWithLifecycle()
         Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             when {
                 ambient -> AmbientNowPlaying(status == WatchPlayback.Status.READY || WatchOffline.active)
@@ -82,7 +82,7 @@ private fun Pages() {
 @Composable
 private fun AmbientNowPlaying(ready: Boolean) {
     if (!ready) return
-    val np by WatchPlayback.nowPlaying.collectAsState()
+    val np by WatchPlayback.nowPlaying.collectAsStateWithLifecycle()
     val title = np.title ?: return
     Column(Modifier.padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(title, color = AMBIENT_TEXT, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
@@ -94,7 +94,7 @@ private fun AmbientNowPlaying(ready: Boolean) {
 private fun SignIn() {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val state by PhoneLogin.state.collectAsState()
+    val state by PhoneLogin.state.collectAsStateWithLifecycle()
     val hint = when (val s = state) {
         is PhoneLogin.State.Asked -> stringResource(R.string.sign_in_sent, s.phones)
         PhoneLogin.State.NoPhone -> stringResource(R.string.sign_in_no_phone)
@@ -117,7 +117,7 @@ private fun SignIn() {
 @Composable
 private fun Failed() {
     val context = LocalContext.current
-    val failure by WatchPlayback.failure.collectAsState()
+    val failure by WatchPlayback.failure.collectAsStateWithLifecycle()
     Column(Modifier.padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Text(failure.orEmpty(), textAlign = TextAlign.Center, maxLines = 3, overflow = TextOverflow.Ellipsis)
         Spacer(Modifier.height(8.dp))

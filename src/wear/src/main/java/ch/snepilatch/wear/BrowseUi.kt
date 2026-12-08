@@ -19,7 +19,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.produceState
@@ -146,8 +146,8 @@ private fun Pill(icon: Int, label: String, onClick: () -> Unit, modifier: Modifi
 @Composable
 private fun DownloadsScreen(onOpen: (String) -> Unit) {
     val context = LocalContext.current
-    val kept by WatchDownloads.collections.collectAsState()
-    val count by WatchDownloads.savedCount.collectAsState()
+    val kept by WatchDownloads.collections.collectAsStateWithLifecycle()
+    val count by WatchDownloads.savedCount.collectAsStateWithLifecycle()
     var anyNetwork by remember { mutableStateOf(WatchDownloads.anyNetwork) }
     val (used, free) = remember(count) { WatchDownloads.usage() }
     RowsColumn {
@@ -183,8 +183,8 @@ private fun DownloadsScreen(onOpen: (String) -> Unit) {
  */
 @Composable
 private fun DownloadedScreen(uri: String, onPlayed: () -> Unit, onRemoved: () -> Unit) {
-    val kept by WatchDownloads.collections.collectAsState()
-    val status by WatchPlayback.status.collectAsState()
+    val kept by WatchDownloads.collections.collectAsStateWithLifecycle()
+    val status by WatchPlayback.status.collectAsStateWithLifecycle()
     val list = kept.firstOrNull { it.uri == uri } ?: return
     val onWatch = list.tracks.filter { WatchDownloads.local(it.uri) != null }
     val play = { index: Int ->
@@ -235,7 +235,7 @@ private fun RowsScreen(
     onRow: (WatchLibrary.Row) -> Unit,
     header: ScalingLazyListScope.() -> Unit,
 ) {
-    val accent by WatchAccent.accent.collectAsState()
+    val accent by WatchAccent.accent.collectAsStateWithLifecycle()
     val rows by produceState<List<WatchLibrary.Row>?>(null, key) { value = loadOrNull(key, load).orEmpty() }
     RowsColumn {
         header()
@@ -261,8 +261,8 @@ private fun TracksScreen(list: WatchLibrary.Row, onPlayed: () -> Unit) {
         onPlayed()
     }
     val scope = rememberCoroutineScope()
-    val kept by WatchDownloads.collections.collectAsState()
-    val accent by WatchAccent.accent.collectAsState()
+    val kept by WatchDownloads.collections.collectAsStateWithLifecycle()
+    val accent by WatchAccent.accent.collectAsStateWithLifecycle()
     val isKept = kept.any { it.uri == list.uri }
     RowsColumn {
         item {

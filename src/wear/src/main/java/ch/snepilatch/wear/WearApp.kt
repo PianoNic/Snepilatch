@@ -25,6 +25,7 @@ class WearApp : Application() {
             override fun debug(msg: String) { if (isDebugEnabled) LokiLogger.d("Kotify", msg) }
         })
         WatchOutput.watch(this)
+        WatchAudio.init(this)
         WatchPlayback.init(this)
         WatchStream.init(this)
         WatchDownloads.init(this)

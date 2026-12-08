@@ -33,7 +33,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -154,8 +154,8 @@ fun NowPlayingPage(active: Boolean) {
 @Composable
 private fun NowPlaying(active: Boolean, onQueue: () -> Unit) {
     val context = LocalContext.current
-    val np by WatchPlayback.nowPlaying.collectAsState()
-    val accent by WatchAccent.accent.collectAsState()
+    val np by WatchPlayback.nowPlaying.collectAsStateWithLifecycle()
+    val accent by WatchAccent.accent.collectAsStateWithLifecycle()
     var position by remember { mutableLongStateOf(0L) }
     val lifecycle = LocalLifecycleOwner.current.lifecycle
     LaunchedEffect(np.artUrl) { WatchAccent.update(context, np.artUrl) }
@@ -209,7 +209,7 @@ private fun EdgeProgress(progress: Float, accent: Color) {
 @Composable
 private fun NowPlayingLayout(np: WatchPlayback.NowPlaying, accent: Color, onQueue: () -> Unit) {
     val context = LocalContext.current
-    val headphones by WatchOutput.headphones.collectAsState()
+    val headphones by WatchOutput.headphones.collectAsStateWithLifecycle()
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val d = minOf(maxWidth, maxHeight)
         val area = DpSize(maxWidth, maxHeight)
@@ -368,8 +368,8 @@ private fun TrackTitle(np: WatchPlayback.NowPlaying, accent: Color, d: Dp) {
 
 @Composable
 private fun QueueScreen() {
-    val np by WatchPlayback.nowPlaying.collectAsState()
-    val accent by WatchAccent.accent.collectAsState()
+    val np by WatchPlayback.nowPlaying.collectAsStateWithLifecycle()
+    val accent by WatchAccent.accent.collectAsStateWithLifecycle()
     var timerOpen by remember { mutableStateOf(false) }
     BackHandler(enabled = timerOpen) { timerOpen = false }
     if (timerOpen) return SleepTimerScreen(onChosen = { timerOpen = false })
@@ -401,7 +401,7 @@ private fun QueueScreen() {
 
 @Composable
 private fun QueueModes(np: WatchPlayback.NowPlaying, accent: Color, onTimer: () -> Unit) {
-    val timer by SleepTimer.choice.collectAsState()
+    val timer by SleepTimer.choice.collectAsStateWithLifecycle()
     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         IconButton(onClick = { WatchLibrary.toggleShuffle() }) {
             Icon(painterResource(R.drawable.ic_shuffle), stringResource(R.string.shuffle), tint = if (np.shuffle) accent else Color.White)

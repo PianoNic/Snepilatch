@@ -43,9 +43,6 @@ object WatchSources {
     private const val HLS_DATA_URL = "data:application/x-mpegURL"
     private const val REGION_FALLBACK = "US"
 
-    // AAC decodes in hardware on a watch; Opus in WebM goes to the software codec and costs CPU and heat.
-    const val PREFERRED_MIME = "audio/mp4"
-
     // The playing track and the next three; a resolved url stays valid for about an hour.
     private const val CACHED = 4
     private const val CACHE_MAX_AGE_MS = 45 * 60 * 1000L
@@ -116,12 +113,13 @@ object WatchSources {
      * InnerTube player hands out (#1289). The direct InnerTube route stays as the fallback.
      */
     private suspend fun youTubeMusic(ref: TrackRef, region: String): StreamResult {
-        ArgonFetchSource.audio(ref.uri, PREFERRED_MIME)?.let { audio ->
+        // The format the watch can hand to its DSP (see WatchAudio); software decoding costs CPU and heat.
+        ArgonFetchSource.audio(ref.uri, WatchAudio.preferredMime)?.let { audio ->
             LokiLogger.i(TAG, "${ref.uri} -> $YTM_PROVIDER via ArgonFetch (${audio.mimeType ?: "unknown mime"})")
             return StreamResult.Success(StreamInfo(audio.url, YTM_PROVIDER, audio.mimeType))
         }
         LokiLogger.i(TAG, "${ref.uri}: ArgonFetch has nothing, trying InnerTube")
-        return YouTubeMusicSource.resolve(ref.title, ref.artist.orEmpty(), region, ref.durationMs, PREFERRED_MIME)
+        return YouTubeMusicSource.resolve(ref.title, ref.artist.orEmpty(), region, ref.durationMs, WatchAudio.preferredMime)
             ?.let { StreamResult.Success(StreamInfo(it.url, YTM_PROVIDER, it.mimeType, it.headers)) }
             ?: StreamResult.Failure("no YouTube Music match")
     }

@@ -4,7 +4,7 @@ import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.compose.runtime.collectAsState
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.runtime.getValue
 import androidx.lifecycle.lifecycleScope
 import androidx.wear.ambient.AmbientLifecycleObserver
@@ -40,7 +40,7 @@ class MainActivity : ComponentActivity() {
         if (cookies != null) WatchPlayback.start(this, cookies)
         handle(intent)
         setContent {
-            val isAmbient by ambient.collectAsState()
+            val isAmbient by ambient.collectAsStateWithLifecycle()
             WatchApp(isAmbient)
         }
     }

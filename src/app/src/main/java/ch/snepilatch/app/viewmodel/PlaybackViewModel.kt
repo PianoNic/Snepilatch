@@ -482,7 +482,6 @@ class PlaybackViewModel(
 
     /** Spfy holds a state that no device plays (after a long pause): an edit claims it first (#1278). */
     internal val nobodyActive get() = lastDeviceIndicatorKey != null && !thisDeviceActive && !foreignDeviceActive
-
     private val playlistNameCache = mutableMapOf<String, String>()
     private val contextNameCache = mutableMapOf<String, String>()
 

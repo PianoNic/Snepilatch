@@ -1,5 +1,7 @@
 package ch.snepilatch.app.viewmodel
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import ch.snepilatch.app.logic.relay.RelayCommand
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
@@ -46,7 +48,10 @@ internal suspend fun PlaybackViewModel.drainQueueRemovals(pc: PlayerConnect) {
             if (next != null) {
                 queueEditMutex.withLock {
                     try {
-                        withContext(queueIoDispatcher) { sendQueueRemoval(pc, next) }
+                        withContext(queueIoDispatcher) {
+                            claimOrphanedState()
+                            sendQueueRemoval(pc, next)
+                        }
                     } catch (e: CancellationException) {
                         throw e
                     } catch (e: Exception) {
@@ -106,7 +111,15 @@ private suspend fun PlaybackViewModel.claimOrphanedState() {
     if (!nobodyActive) return
     val pc = SessionHolder.player ?: return
     LokiLogger.i("QueueEdits", "No device holds the state: claiming it before the edit")
-    if (!pc.transferPlaybackHere(restorePaused = true)) LokiLogger.w("QueueEdits", "Claim not confirmed, editing anyway")
+    if (!pc.transferPlaybackHere(restorePaused = true)) {
+        LokiLogger.w("QueueEdits", "Claim not confirmed, editing anyway")
+        return
+    }
+    // Then, as the web player waits for track_loaded: an edit sent while the hand-back still loads
+    // went unanswered for 30 s and was lost.
+    LokiLogger.i("QueueEdits", "Claimed: waiting for the handed-back track to load")
+    combine(isStreaming, isStreamLoading) { streaming, loading -> streaming && !loading }.first { it }
+    LokiLogger.i("QueueEdits", "Track loaded: editing")
 }
 
 /** Hide the visible next row so two quick presses walk successive entries before the echo. */
@@ -152,6 +165,7 @@ internal suspend fun PlaybackViewModel.sendQueueMove(
     afterAnchor: Boolean,
 ): Boolean = queueEditMutex.withLock {
     withContext(queueIoDispatcher) {
+        claimOrphanedState() // a move and a removal claim too, as every queue write does (#1284)
         val entries = pc.getState()?.next_tracks ?: return@withContext false
         val from = entries.indexOfFirst { it.qid == qid }
         val anchor = entries.indexOfFirst { it.qid == anchorQid }

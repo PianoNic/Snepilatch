@@ -45,8 +45,12 @@ object ArgonFetchSource {
         return runCatching { element.jsonPrimitive.content }.getOrNull()?.takeIf { it.isNotBlank() }
     }
 
-    /** A streamable audio for [trackUri], or null when ArgonFetch cannot resolve it. */
-    suspend fun audio(trackUri: String): Audio? = withContext(Dispatchers.IO) {
+    /**
+     * A streamable audio for [trackUri], or null when ArgonFetch cannot resolve it. With [preferMime],
+     * the best rendition of that type when there is one (the watch asks for audio/mp4, which it
+     * decodes in hardware), else the best of all.
+     */
+    suspend fun audio(trackUri: String, preferMime: String? = null): Audio? = withContext(Dispatchers.IO) {
         val id = spfyId(trackUri)
         val request = Request.Builder()
             .url("$BASE_URL/api/Fetch/GetResource?url=https://open.spotify.com/track/$id")
@@ -77,7 +81,8 @@ object ArgonFetchSource {
                 ?.mapNotNull { runCatching { it.jsonObject }.getOrNull() }
                 ?.filter { field(it, "convertTo").isNullOrBlank() }
         }.getOrNull().orEmpty()
-        val best = untouched.maxByOrNull { field(it, "bitrate")?.toDoubleOrNull() ?: 0.0 }
+        val preferred = preferMime?.let { mime -> untouched.filter { field(it, "mimeType")?.startsWith(mime) == true } }
+        val best = preferred.orEmpty().ifEmpty { untouched }.maxByOrNull { field(it, "bitrate")?.toDoubleOrNull() ?: 0.0 }
 
         val key = field(best, "key") ?: runCatching {
             audio?.get("bestQualityKey")?.jsonPrimitive?.content

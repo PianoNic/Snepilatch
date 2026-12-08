@@ -11,7 +11,7 @@ import javax.crypto.spec.SecretKeySpec
  * against a fixed IV with no chaining between blocks. Shared by [DeezerDecryptProxy], which serves
  * ranges to the player, and by the downloader, which writes whole files.
  */
-internal object DeezerBlockCipher {
+object DeezerBlockCipher {
 
     const val BLOCK = 2048
     private val IV = byteArrayOf(0, 1, 2, 3, 4, 5, 6, 7)

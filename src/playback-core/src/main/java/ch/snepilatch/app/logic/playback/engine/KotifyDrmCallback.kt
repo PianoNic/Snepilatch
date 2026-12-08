@@ -7,7 +7,6 @@ import androidx.media3.exoplayer.drm.ExoMediaDrm
 import androidx.media3.exoplayer.drm.FrameworkMediaDrm
 import androidx.media3.exoplayer.drm.HttpMediaDrmCallback
 import androidx.media3.exoplayer.drm.MediaDrmCallback
-import ch.snepilatch.app.logic.shared.AppSettings
 import ch.snepilatch.app.logic.shared.LokiLogger
 import kotify.cdn.SpfyPlayback
 import kotlinx.coroutines.runBlocking
@@ -22,8 +21,12 @@ import java.util.UUID
 class KotifyDrmCallback(private val playback: SpfyPlayback) : MediaDrmCallback {
     private val provisioning = HttpMediaDrmCallback(null, DefaultHttpDataSource.Factory())
 
+    // A device's first license, and every new origin's, needs one; worth seeing when it fails.
     override fun executeProvisionRequest(uuid: UUID, request: ExoMediaDrm.ProvisionRequest): MediaDrmCallback.Response =
-        provisioning.executeProvisionRequest(uuid, request)
+        runCatching { provisioning.executeProvisionRequest(uuid, request) }
+            .onSuccess { LokiLogger.i("KotifyDrm", "Widevine provisioned") }
+            .onFailure { LokiLogger.e("KotifyDrm", "Widevine provisioning failed: ${it.message}") }
+            .getOrThrow()
 
     // ExoPlayer calls this on its own DRM thread and waits for the answer, as its HTTP callback does.
     override fun executeKeyRequest(uuid: UUID, request: ExoMediaDrm.KeyRequest): MediaDrmCallback.Response =
@@ -40,7 +43,7 @@ class KotifyDrmCallback(private val playback: SpfyPlayback) : MediaDrmCallback {
 fun widevineWithCertificate(uuid: UUID, certificate: ByteArray?): FrameworkMediaDrm =
     FrameworkMediaDrm.newInstance(uuid).also { drm ->
         // Before any session opens, as Chrome sets it; the plugin refuses a change once one is open.
-        AppSettings.widevineOrigin()?.let { origin ->
+        WidevineOrigin.provider()?.let { origin ->
             runCatching { drm.setPropertyString("origin", origin) }
                 .onFailure { LokiLogger.w("KotifyDrm", "Origin not set: ${it.message}") }
         }

@@ -63,10 +63,24 @@ class ClaimBeforeQueueEditTest {
         coVerify(exactly = 0) { rig.player.transferPlaybackHere(any()) }
     }
 
+    /** #1284: before the first cluster the state is read; another device playing is left alone. */
     @Test
-    fun beforeAnyClusterArrived_nothingIsClaimed() {
+    fun beforeAnyCluster_anotherDevicePlaying_isNotClaimed() {
+        coEvery { rig.player.getState() } returns cluster(hasActive = true, isOurs = false)
+
         edit()
 
         coVerify(exactly = 0) { rig.player.transferPlaybackHere(any()) }
+    }
+
+    /** #1284: an edit right after launch, before any cluster, still claims a state nobody plays. */
+    @Test
+    fun beforeAnyCluster_anOrphanedState_isClaimed() {
+        coEvery { rig.player.getState() } returns cluster(hasActive = false, isOurs = false)
+        rig.vm.isStreaming.value = true // the hand-back's track is loaded
+
+        edit()
+
+        coVerify(exactly = 1) { rig.player.transferPlaybackHere(true) }
     }
 }

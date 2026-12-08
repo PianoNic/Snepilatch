@@ -103,8 +103,11 @@ internal suspend fun <T> PlaybackViewModel.queueWrite(write: suspend () -> T): T
  * over it, so the edit was lost.
  */
 private suspend fun PlaybackViewModel.claimOrphanedState() {
-    if (!nobodyActive) return
     val pc = SessionHolder.player ?: return
+    // Right after launch no cluster may have arrived yet: read the state rather than guess (#1284).
+    val orphaned = nobodyActive ||
+        (clusterUnknown && runCatching { pc.getState() }.getOrNull()?.has_active_device == false)
+    if (!orphaned) return
     LokiLogger.i("QueueEdits", "No device holds the state: claiming it before the edit")
     if (!pc.transferPlaybackHere(restorePaused = true)) LokiLogger.w("QueueEdits", "Claim not confirmed, editing anyway")
 }

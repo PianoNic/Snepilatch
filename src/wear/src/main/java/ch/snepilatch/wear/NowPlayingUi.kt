@@ -3,12 +3,27 @@ package ch.snepilatch.wear
 import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -45,13 +60,9 @@ import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
-import androidx.wear.compose.material3.CircularProgressIndicator
-import androidx.wear.compose.material3.FilledIconButton
 import androidx.wear.compose.material3.Icon
 import androidx.wear.compose.material3.IconButton
-import androidx.wear.compose.material3.IconButtonDefaults
 import androidx.wear.compose.material3.MaterialTheme
-import androidx.wear.compose.material3.ScrollIndicator
 import androidx.wear.compose.material3.Text
 import androidx.wear.compose.material3.TimeText
 import androidx.wear.compose.material3.timeTextCurvedText
@@ -61,9 +72,45 @@ import kotlinx.coroutines.delay
 // The progress ring's refresh, at most this often and only while the screen is on and interactive.
 private const val POSITION_REFRESH_MS = 1_000L
 
-// The cover behind the controls stays this dark, so the screen is nearly all black (OLED).
-private const val COVER_SCRIM = 0.85f
+// The cover at about 65% in the middle, black from 90% of the radius (0.45 of the diameter) outward.
+private const val CENTRE_SHADE = 0.35f
+private const val BLACK_FROM = 0.9f
+private val VIGNETTE = Brush.radialGradient(
+    0f to Color.Black.copy(alpha = CENTRE_SHADE),
+    BLACK_FROM to Color.Black,
+    1f to Color.Black,
+)
+
+// The play triangle on the white circle: grey, nudged right so it looks centred in the circle.
+private val PLAY_GLYPH_COLOR = Color(0xFF5E5E5E)
+private const val PLAY_OPTICAL_SHIFT = 0.012f
 private val SECONDARY_TEXT = Color(0xFFB3B3B3)
+
+// Layout, as fractions of the screen's diameter, measured on the official watch app.
+private const val X_PREVIOUS = 0.19f
+private const val X_NEXT = 0.82f
+private const val X_CENTRE = 0.5f
+private const val X_OUTPUT = 0.24f
+private const val X_LIKE = 0.76f
+private const val Y_TITLE = 0.18f
+private const val Y_ARTIST = 0.27f
+private const val Y_TRANSPORT = 0.50f
+private const val Y_ACTIONS = 0.74f
+private const val Y_QUEUE = 0.86f
+private const val GLYPH = 0.13f
+private const val SKIP_TOUCH = 0.2f
+private const val PLAY_SIZE = 0.28f
+private const val PLAY_GLYPH = 0.15f
+private const val ACTION_TOUCH = 0.16f
+private const val ACTION_GLYPH = 0.09f
+private const val QUEUE_TOUCH = 0.13f
+private const val QUEUE_GLYPH = 0.07f
+private const val TEXT_INSET = 0.16f
+private val TITLE_HALF_HEIGHT = 10.dp
+private val ARTIST_HALF_HEIGHT = 8.dp
+private val PROGRESS_STROKE = 2.dp
+private const val ARC_START_DEGREES = -90f
+private const val FULL_CIRCLE_DEGREES = 360f
 
 // Crown travel for one volume step, and how long the level stays up after the crown stops.
 private const val PIXELS_PER_VOLUME_STEP = 40f
@@ -99,23 +146,111 @@ private fun NowPlaying(active: Boolean, onQueue: () -> Unit) {
     CrownVolume(active) {
         np.artUrl?.let { url ->
             AsyncImage(model = url, contentDescription = null, contentScale = ContentScale.Crop, modifier = Modifier.fillMaxSize())
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = COVER_SCRIM)))
+            // A radial vignette, as the official watch app has it: the cover fairly bright in the
+            // middle, pure black from near the round edge outward (OLED off there).
+            Box(Modifier.fillMaxSize().background(VIGNETTE))
         }
         val progress = if (np.durationMs > 0) (position.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
-        CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize().padding(2.dp))
+        EdgeProgress(progress, accent)
         TimeText { time -> timeTextCurvedText(time) }
-        Column(
-            Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 30.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center,
-        ) {
-            TrackTitle(np, accent)
-            Spacer(Modifier.height(6.dp))
-            Transport(np.isPlaying)
-            Spacer(Modifier.height(4.dp))
-            BottomRow(np, accent, onQueue)
+        NowPlayingLayout(np, accent, onQueue)
+    }
+}
+
+/** Progress as a thin arc in the accent colour along the very edge, with no track behind it. */
+@Composable
+private fun EdgeProgress(progress: Float, accent: Color) {
+    if (progress <= 0f) return
+    Canvas(Modifier.fillMaxSize()) {
+        val stroke = PROGRESS_STROKE.toPx()
+        drawArc(
+            color = accent,
+            startAngle = ARC_START_DEGREES,
+            sweepAngle = FULL_CIRCLE_DEGREES * progress,
+            useCenter = false,
+            topLeft = Offset(stroke / 2, stroke / 2),
+            size = Size(size.width - stroke, size.height - stroke),
+            style = Stroke(width = stroke, cap = StrokeCap.Round),
+        )
+    }
+}
+
+/**
+ * Placed by fractions of the screen's diameter, as measured on the official watch app: title and
+ * artist high, previous, play/pause and next across the middle, output and like below, the queue
+ * button alone at the bottom.
+ */
+@Composable
+private fun NowPlayingLayout(np: WatchPlayback.NowPlaying, accent: Color, onQueue: () -> Unit) {
+    val context = LocalContext.current
+    val headphones by WatchOutput.headphones.collectAsState()
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val d = minOf(maxWidth, maxHeight)
+        val area = DpSize(maxWidth, maxHeight)
+        TrackTitle(np, accent, d)
+        val glyph = d * GLYPH
+        val previous = stringResource(R.string.previous)
+        RoundButton(area, X_PREVIOUS to Y_TRANSPORT, d * SKIP_TOUCH, previous, { WatchPlayback.previous() }) {
+            Icon(painterResource(R.drawable.ic_skip_previous_rounded), null, Modifier.size(glyph), tint = Color.White)
+        }
+        RoundButton(area, X_CENTRE to Y_TRANSPORT, d * PLAY_SIZE, stringResource(if (np.isPlaying) R.string.pause else R.string.play), {
+            WatchPlayback.togglePlay()
+        }, background = Color.White) {
+            Icon(
+                painterResource(if (np.isPlaying) R.drawable.ic_pause_rounded else R.drawable.ic_play_arrow_rounded),
+                null,
+                Modifier.offset(x = if (np.isPlaying) 0.dp else d * PLAY_OPTICAL_SHIFT).size(d * PLAY_GLYPH),
+                tint = PLAY_GLYPH_COLOR,
+            )
+        }
+        RoundButton(area, X_NEXT to Y_TRANSPORT, d * SKIP_TOUCH, stringResource(R.string.next), { WatchPlayback.next() }) {
+            Icon(painterResource(R.drawable.ic_skip_next_rounded), null, Modifier.size(glyph), tint = Color.White)
+        }
+        RoundButton(area, X_OUTPUT to Y_ACTIONS, d * ACTION_TOUCH, headphones ?: stringResource(R.string.output_speaker), {
+            WatchOutput.openSwitcher(context)
+        }) {
+            Icon(
+                painterResource(if (headphones != null) R.drawable.ic_headphones else R.drawable.ic_watch),
+                null,
+                Modifier.size(d * ACTION_GLYPH),
+                tint = Color.White,
+            )
+        }
+        RoundButton(area, X_LIKE to Y_ACTIONS, d * ACTION_TOUCH, stringResource(R.string.like), { WatchLibrary.toggleLike() }) {
+            Icon(
+                painterResource(if (np.liked) R.drawable.ic_liked else R.drawable.ic_like),
+                null,
+                Modifier.size(d * ACTION_GLYPH),
+                tint = if (np.liked) accent else Color.White,
+            )
+        }
+        RoundButton(area, X_CENTRE to Y_QUEUE, d * QUEUE_TOUCH, stringResource(R.string.queue), onQueue) {
+            Icon(painterResource(R.drawable.ic_queue), null, Modifier.size(d * QUEUE_GLYPH), tint = Color.White)
         }
     }
+}
+
+/** A round tap target of [size] centred at [spot], (x, y) as fractions of the screen [area]. */
+@Composable
+private fun RoundButton(
+    area: DpSize,
+    spot: Pair<Float, Float>,
+    size: Dp,
+    label: String,
+    onClick: () -> Unit,
+    background: Color = Color.Transparent,
+    content: @Composable () -> Unit,
+) {
+    Box(
+        Modifier
+            .offset(x = area.width * spot.first - size / 2, y = area.height * spot.second - size / 2)
+            .size(size)
+            .clip(CircleShape)
+            .background(background)
+            .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)
+            .semantics { contentDescription = label },
+        contentAlignment = Alignment.Center,
+    ) { content() }
 }
 
 /**
@@ -163,9 +298,11 @@ private fun CrownVolume(active: Boolean, content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun TrackTitle(np: WatchPlayback.NowPlaying, accent: Color) {
+private fun TrackTitle(np: WatchPlayback.NowPlaying, accent: Color, d: Dp) {
+    val side = Modifier.fillMaxWidth().padding(horizontal = d * TEXT_INSET)
     Text(
         np.title ?: stringResource(R.string.nothing_playing),
+        modifier = side.offset(y = d * Y_TITLE - TITLE_HALF_HEIGHT),
         color = Color.White,
         fontWeight = FontWeight.Bold,
         style = MaterialTheme.typography.titleMedium,
@@ -173,64 +310,17 @@ private fun TrackTitle(np: WatchPlayback.NowPlaying, accent: Color) {
         overflow = TextOverflow.Ellipsis,
         textAlign = TextAlign.Center,
     )
-    np.artist?.let {
-        Text(it, color = accent, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
     val from = when {
         np.otherDeviceActive -> stringResource(R.string.playing_on_other)
         np.provider != null -> stringResource(R.string.playing_from, np.provider)
         else -> null
     }
-    from?.let {
-        Text(it, color = SECONDARY_TEXT, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
-    }
-}
-
-@Composable
-private fun Transport(isPlaying: Boolean) {
-    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-        IconButton(onClick = { WatchPlayback.previous() }, modifier = Modifier.size(52.dp)) {
-            Icon(painterResource(R.drawable.ic_skip_previous_rounded), stringResource(R.string.previous), Modifier.size(36.dp), tint = Color.White)
+    Column(side.offset(y = d * Y_ARTIST - ARTIST_HALF_HEIGHT), horizontalAlignment = Alignment.CenterHorizontally) {
+        np.artist?.let {
+            Text(it, color = accent, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        FilledIconButton(
-            onClick = { WatchPlayback.togglePlay() },
-            modifier = Modifier.size(64.dp),
-            colors = IconButtonDefaults.filledIconButtonColors(containerColor = Color.White, contentColor = Color.Black),
-        ) {
-            Icon(
-                painterResource(if (isPlaying) R.drawable.ic_pause_rounded else R.drawable.ic_play_arrow_rounded),
-                stringResource(if (isPlaying) R.string.pause else R.string.play),
-                Modifier.size(36.dp),
-            )
-        }
-        IconButton(onClick = { WatchPlayback.next() }, modifier = Modifier.size(52.dp)) {
-            Icon(painterResource(R.drawable.ic_skip_next_rounded), stringResource(R.string.next), Modifier.size(36.dp), tint = Color.White)
-        }
-    }
-}
-
-/** Where it plays (left), the queue (centre), the like toggle (right). */
-@Composable
-private fun BottomRow(np: WatchPlayback.NowPlaying, accent: Color, onQueue: () -> Unit) {
-    val context = LocalContext.current
-    val headphones by WatchOutput.headphones.collectAsState()
-    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceEvenly, verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onClick = { WatchOutput.openSwitcher(context) }) {
-            Icon(
-                painterResource(if (headphones != null) R.drawable.ic_headphones else R.drawable.ic_watch),
-                headphones ?: stringResource(R.string.output_speaker),
-                tint = Color.White,
-            )
-        }
-        IconButton(onClick = onQueue, modifier = Modifier.size(36.dp)) {
-            Icon(painterResource(R.drawable.ic_queue), stringResource(R.string.queue), Modifier.size(20.dp), tint = Color.White)
-        }
-        IconButton(onClick = { WatchLibrary.toggleLike() }) {
-            Icon(
-                painterResource(if (np.liked) R.drawable.ic_liked else R.drawable.ic_like),
-                stringResource(R.string.like),
-                tint = if (np.liked) accent else Color.White,
-            )
+        from?.let {
+            Text(it, color = SECONDARY_TEXT, style = MaterialTheme.typography.labelSmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
     }
 }
@@ -264,7 +354,7 @@ private fun QueueScreen() {
                 ListRow(track.imageUrl, track.title, track.artist, Color.White, onClick = null, cover = 36.dp)
             }
         }
-        ScrollIndicator(list, Modifier.align(Alignment.CenterEnd))
+        AutoHideScrollIndicator(list, Modifier.align(Alignment.CenterEnd))
     }
 }
 

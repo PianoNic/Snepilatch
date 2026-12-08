@@ -63,14 +63,18 @@ private fun Pages() {
     val pager = rememberPagerState(pageCount = { PAGES })
     val scope = rememberCoroutineScope()
     Box(Modifier.fillMaxSize()) {
-        // The crown is the volume on now playing and scrolls Home's lists, never the pages.
-        VerticalPager(state = pager, rotaryScrollableBehavior = null) { page ->
-            if (page == NOW_PLAYING_PAGE) {
-                NowPlayingPage(active = pager.currentPage == NOW_PLAYING_PAGE)
-            } else {
-                BrowsePage(onPlayed = { scope.launch { pager.animateScrollToPage(NOW_PLAYING_PAGE) } })
+        // The crown is the volume on now playing and scrolls Home's lists, never the pages. The pager
+        // and every page fill the whole screen, so a page centres on the screen's true centre.
+        VerticalPager(state = pager, modifier = Modifier.fillMaxSize(), rotaryScrollableBehavior = null) { page ->
+            Box(Modifier.fillMaxSize()) {
+                if (page == NOW_PLAYING_PAGE) {
+                    NowPlayingPage(active = pager.currentPage == NOW_PLAYING_PAGE)
+                } else {
+                    BrowsePage(onPlayed = { scope.launch { pager.animateScrollToPage(NOW_PLAYING_PAGE) } })
+                }
             }
         }
+        // An overlay on top of the pages: it takes no width from them.
         VerticalPageIndicator(pager, Modifier.align(Alignment.CenterEnd))
     }
 }

@@ -44,6 +44,10 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
 import androidx.wear.compose.foundation.lazy.ScalingLazyListScope
+import androidx.wear.compose.foundation.lazy.ScalingLazyListState
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.wear.compose.foundation.lazy.items
 import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
 import androidx.wear.compose.material3.Button
@@ -306,7 +310,15 @@ private fun RowsColumn(content: ScalingLazyListScope.() -> Unit) {
     val state = rememberScalingLazyListState()
     Box(Modifier.fillMaxSize()) {
         ScalingLazyColumn(state = state, modifier = Modifier.fillMaxSize(), content = content)
-        ScrollIndicator(state, Modifier.align(Alignment.CenterEnd))
+        AutoHideScrollIndicator(state, Modifier.align(Alignment.CenterEnd))
+    }
+}
+
+/** The curved scroll indicator, shown only while the list scrolls; it fades once it stops. */
+@Composable
+internal fun AutoHideScrollIndicator(state: ScalingLazyListState, modifier: Modifier) {
+    AnimatedVisibility(visible = state.isScrollInProgress, modifier = modifier, enter = fadeIn(), exit = fadeOut()) {
+        ScrollIndicator(state)
     }
 }
 

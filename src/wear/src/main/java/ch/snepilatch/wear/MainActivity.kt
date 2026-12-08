@@ -6,8 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.lifecycle.lifecycleScope
 import androidx.wear.ambient.AmbientLifecycleObserver
+import ch.snepilatch.app.logic.shared.LokiLogger
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     private val ambient = MutableStateFlow(false)
@@ -34,9 +38,30 @@ class MainActivity : ComponentActivity() {
         startService(Intent(this, WatchPlaybackService::class.java))
         val cookies = WatchPrefs.loadCookies(this) ?: WatchPrefs.importDevCookieFile(this)
         if (cookies != null) WatchPlayback.start(this, cookies)
+        handle(intent)
         setContent {
             val isAmbient by ambient.collectAsState()
             WatchApp(isAmbient)
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        handle(intent)
+    }
+
+    /** The tile's Liked Songs button: plays it once Connect is up. */
+    private fun handle(intent: Intent?) {
+        if (intent?.getBooleanExtra(EXTRA_PLAY_LIKED, false) != true) return
+        intent.removeExtra(EXTRA_PLAY_LIKED)
+        lifecycleScope.launch {
+            WatchPlayback.status.first { it == WatchPlayback.Status.READY }
+            LokiLogger.i("WearTile", "Playing Liked Songs from the tile")
+            WatchLibrary.playAll(WatchLibrary.LIKED_URI, shuffle = false)
+        }
+    }
+
+    companion object {
+        const val EXTRA_PLAY_LIKED = "play_liked"
     }
 }

@@ -43,6 +43,20 @@
             </intent-filter>
         </service>
 
+        <!-- What plays now, and a quick start of Liked Songs. -->
+        <service
+            android:name=".NowPlayingTileService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="com.google.android.wearable.permission.BIND_TILE_PROVIDER">
+            <intent-filter>
+                <action android:name="androidx.wear.tiles.action.BIND_TILE_PROVIDER" />
+            </intent-filter>
+            <meta-data
+                android:name="androidx.wear.tiles.PREVIEW"
+                android:resource="@drawable/ic_launcher_foreground" />
+        </service>
+
         <!-- The phone's answer to a sign-in request. -->
         <service
             android:name=".PhoneLoginService"

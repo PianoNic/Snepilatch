@@ -1,7 +1,6 @@
 package ch.snepilatch.app.viewmodel
 
 import ch.snepilatch.app.data.TrackInfo
-import kotify.api.lyrics.Lyrics
 import kotify.api.lyrics.LyricsData
 import kotify.api.lyrics.LyricsHint
 import kotlinx.coroutines.CancellationException
@@ -56,12 +55,18 @@ class LyricsViewModel : SessionViewModel("LyricsVM") {
             isLoading.value = false
             return
         }
+        // Fetched in the background when the song started, most of the time (#1272).
+        LyricsCache.cached(trackUri)?.let {
+            _lyrics.value = it
+            isLoading.value = false
+            return
+        }
         // Without a session the request waits for one, maybe for good, so the spinner waits too.
         isLoading.value = SessionHolder.session != null
         fetchJob = launchWithSession("fetch") { sess ->
             applyIfCurrent(token) { isLoading.value = true }
             val data = try {
-                Lyrics(sess).getLyrics(trackUri.removePrefix("spotify:track:"), lyricsHintFor(track))
+                LyricsCache.load(sess, track).await()
             } catch (e: CancellationException) {
                 throw e
             } catch (e: Exception) {

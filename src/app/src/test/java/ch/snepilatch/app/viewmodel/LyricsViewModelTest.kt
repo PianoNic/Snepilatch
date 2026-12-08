@@ -42,6 +42,7 @@ class LyricsViewModelTest {
     @Before fun setUp() {
         Dispatchers.setMain(dispatcher)
         SessionHolder.session = null
+        LyricsCache.clear()
         vm = LyricsViewModel()
     }
 
@@ -142,16 +143,27 @@ class LyricsViewModelTest {
         assertTrue(vm.isLoading.value)
     }
 
-    @Test fun aSupersededRequestForTheSameTrackDoesNotWipeTheNewerOne() {
-        val (firstA, b, secondA) = fakeLyrics("a", "b", "a")
+    /** Back to a track whose request still runs: it joins that request (#1272), and B's late answer stays out. */
+    @Test fun backToATrackStillLoadingJoinsItsRequest() {
+        val (a, b) = fakeLyrics("a", "b")
         vm.fetch(track("a"))
         vm.fetch(track("b"))
         vm.fetch(track("a"))
 
-        secondA.complete(lyricsData("a"))
-        // The providers catch their errors, so a cancelled request answers null rather than throwing.
-        firstA.complete(null)
+        a.complete(lyricsData("a"))
         b.complete(lyricsData("b"))
+
+        assertEquals("a", vm.lyrics.value?.providerName)
+        assertFalse(vm.isLoading.value)
+    }
+
+    /** #1272: lyrics fetched when the song started are there at once when opened. */
+    @Test fun lyricsAlreadyFetched_showWithoutLoading() {
+        val (a) = fakeLyrics("a")
+        LyricsCache.prefetch(track("a"))
+        a.complete(lyricsData("a"))
+
+        vm.fetch(track("a"))
 
         assertEquals("a", vm.lyrics.value?.providerName)
         assertFalse(vm.isLoading.value)

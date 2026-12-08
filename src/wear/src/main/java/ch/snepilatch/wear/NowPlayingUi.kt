@@ -4,6 +4,7 @@ import android.media.AudioManager
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.offset
@@ -12,6 +13,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.semantics.Role
@@ -81,9 +83,23 @@ private val VIGNETTE = Brush.radialGradient(
     1f to Color.Black,
 )
 
-// The play triangle on the white circle: grey, nudged right so it looks centred in the circle.
+// The play and pause glyphs on the white circle, grey, measured on the reference: the triangle
+// 0.100 x 0.114 of the screen with its centroid on the circle's centre, so its box centre sits
+// 0.014 right of it; pause 0.09 x 0.11, centred by its box.
 private val PLAY_GLYPH_COLOR = Color(0xFF5E5E5E)
-private const val PLAY_OPTICAL_SHIFT = 0.012f
+private const val PLAY_WIDTH = 0.100f
+private const val PLAY_HEIGHT = 0.114f
+private const val PLAY_CENTROID_SHIFT = 0.014f
+private const val PAUSE_WIDTH = 0.09f
+private const val PAUSE_HEIGHT = 0.11f
+
+// Where the shapes sit in their 960 unit viewports: the triangle spans x 320..725 and y 233..727
+// (its box centre 42.5 units right of the middle), the bars x 240..720 and y 200..760.
+private const val PLAY_FILL_X = 405f / 960f
+private const val PLAY_FILL_Y = 494f / 960f
+private const val PLAY_VIEWPORT_SHIFT = 42.5f / 960f
+private const val PAUSE_FILL_X = 480f / 960f
+private const val PAUSE_FILL_Y = 560f / 960f
 private val SECONDARY_TEXT = Color(0xFFB3B3B3)
 
 // Layout, as fractions of the screen's diameter, measured on the official watch app.
@@ -104,7 +120,6 @@ private const val SKIP_VISIBLE = 0.14f
 private const val SKIP_FILL = 0.5f
 private const val SKIP_TOUCH = 0.28f
 private const val PLAY_SIZE = 0.28f
-private const val PLAY_GLYPH = 0.15f
 private const val ACTION_VISIBLE = 0.12f
 private const val HEADPHONES_FILL = 0.79f
 private const val WATCH_FILL = 1f
@@ -207,12 +222,14 @@ private fun NowPlayingLayout(np: WatchPlayback.NowPlaying, accent: Color, onQueu
         RoundButton(area, X_CENTRE to Y_TRANSPORT, d * PLAY_SIZE, stringResource(if (np.isPlaying) R.string.pause else R.string.play), {
             WatchPlayback.togglePlay()
         }, background = Color.White) {
-            Icon(
-                painterResource(if (np.isPlaying) R.drawable.ic_pause_rounded else R.drawable.ic_play_arrow_rounded),
-                null,
-                Modifier.offset(x = if (np.isPlaying) 0.dp else d * PLAY_OPTICAL_SHIFT).size(d * PLAY_GLYPH),
-                tint = PLAY_GLYPH_COLOR,
-            )
+            if (np.isPlaying) {
+                ExactGlyph(R.drawable.ic_pause_rounded, d * (PAUSE_WIDTH / PAUSE_FILL_X), d * (PAUSE_HEIGHT / PAUSE_FILL_Y), 0.dp)
+            } else {
+                val boxWidth = d * (PLAY_WIDTH / PLAY_FILL_X)
+                // The drawable already puts the triangle's box right of its own middle; only the rest moves it.
+                val shift = d * PLAY_CENTROID_SHIFT - boxWidth * PLAY_VIEWPORT_SHIFT
+                ExactGlyph(R.drawable.ic_play_arrow_rounded, boxWidth, d * (PLAY_HEIGHT / PLAY_FILL_Y), shift)
+            }
         }
         RoundButton(area, X_NEXT to Y_TRANSPORT, d * SKIP_TOUCH, stringResource(R.string.next), { WatchPlayback.next() }) {
             Icon(painterResource(R.drawable.ic_skip_next_rounded), null, Modifier.size(glyph), tint = Color.White)
@@ -239,6 +256,18 @@ private fun NowPlayingLayout(np: WatchPlayback.NowPlaying, accent: Color, onQueu
             Icon(painterResource(R.drawable.ic_queue), null, Modifier.size(d * (QUEUE_VISIBLE / QUEUE_FILL)), tint = Color.White)
         }
     }
+}
+
+/** A glyph stretched to exactly [width] x [height], moved right by [shift], in the play button's grey. */
+@Composable
+private fun ExactGlyph(icon: Int, width: Dp, height: Dp, shift: Dp) {
+    Image(
+        painterResource(icon),
+        contentDescription = null,
+        modifier = Modifier.offset(x = shift).size(width, height),
+        contentScale = ContentScale.FillBounds,
+        colorFilter = ColorFilter.tint(PLAY_GLYPH_COLOR),
+    )
 }
 
 /** A round tap target of [size] centred at [spot], (x, y) as fractions of the screen [area]. */

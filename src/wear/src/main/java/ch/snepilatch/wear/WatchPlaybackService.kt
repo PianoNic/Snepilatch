@@ -30,7 +30,7 @@ class WatchPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             .build()
-        exo.addListener(WatchPlayback.exoListener)
+        exo.addListener(WatchStream.listener)
         val open = PendingIntent.getActivity(
             this,
             0,
@@ -39,13 +39,13 @@ class WatchPlaybackService : MediaSessionService() {
         )
         session = MediaSession.Builder(this, ConnectPlayer(exo)).setSessionActivity(open).build()
         setMediaNotificationProvider(OngoingNotificationProvider(this))
-        WatchPlayback.attach(exo)
+        WatchStream.attach(exo)
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
-        WatchPlayback.detach()
+        WatchStream.detach()
         session?.run {
             player.release()
             release()

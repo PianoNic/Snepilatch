@@ -57,6 +57,7 @@ object AudioSourceResolver {
     suspend fun fromTrack(event: TrackChangeEvent, trackUri: String, source: String): StreamResult {
         val current = event.current
         val result = youTubeMusic(
+            trackUri = trackUri,
             title = current?.name,
             artist = current?.artistName,
             durationMs = current?.durationMs ?: 0L,
@@ -96,7 +97,7 @@ object AudioSourceResolver {
         durationMs: Long,
         source: String?,
         forDownload: Boolean,
-    ): StreamResult = youTubeMusic(title, artist, durationMs, source)
+    ): StreamResult = youTubeMusic(trackUri, title, artist, durationMs, source)
         // With the title, artist and length the lossless hit is checked against the track (#1053); a first
         // hit taken as it came was often another song of the name, and was downloaded as this one.
         ?: if (!title.isNullOrBlank()) {
@@ -163,12 +164,18 @@ object AudioSourceResolver {
      * silently swapping the source the user picked is what #480 removed.
      */
     private suspend fun youTubeMusic(
+        trackUri: String,
         title: String?,
         artist: String?,
         durationMs: Long,
         source: String?,
     ): StreamResult? {
         if (source != AppSettings.SOURCE_YTM) return null
+        // ArgonFetch first, as downloads and jam listen-along do: googlevideo refuses the urls the
+        // InnerTube player hands out, and every direct stream ended in an HTTP error (#1289).
+        ch.snepilatch.app.logic.download.ArgonFetchSource.audio(trackUri)?.let {
+            return StreamResult.Success(StreamInfo(url = it.url, provider = "YouTube Music", mimeType = it.mimeType))
+        }
         val stream = YouTubeMusicSource.resolve(
             title = title.orEmpty(),
             artist = artist.orEmpty(),

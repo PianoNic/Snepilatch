@@ -10,6 +10,7 @@ import androidx.media3.common.Player
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
 import ch.snepilatch.app.logic.shared.LokiLogger
@@ -32,7 +33,6 @@ private const val REBUFFER_MS = 5_000
  */
 class WatchPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
-    private var notifications: OngoingNotificationProvider? = null
     private var foreground = false
 
     @OptIn(UnstableApi::class)
@@ -45,7 +45,7 @@ class WatchPlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            // The playback loop sleeps until it has work, instead of waking every 10 ms.
+            // Off by default (see WatchAudio.switches); offload already lets the playback loop sleep.
             .experimentalSetDynamicSchedulingEnabled(WatchAudio.switches.dynamicScheduling)
             .setLoadControl(loadControl())
             .build()
@@ -57,9 +57,6 @@ class WatchPlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        val provider = OngoingNotificationProvider(this)
-        notifications = provider
-        setMediaNotificationProvider(provider)
         setListener(object : Listener {
             override fun onForegroundServiceStartNotAllowedException() {
                 LokiLogger.e(TAG, "Foreground start not allowed: the app was in the background")
@@ -81,7 +78,7 @@ class WatchPlaybackService : MediaSessionService() {
         if (startInForegroundRequired == foreground) return
         foreground = startInForegroundRequired
         if (foreground) {
-            LokiLogger.i(TAG, "foreground with notification ${notifications?.lastNotificationId}")
+            LokiLogger.i(TAG, "foreground with notification ${DefaultMediaNotificationProvider.DEFAULT_NOTIFICATION_ID}")
         } else {
             LokiLogger.i(TAG, "left foreground (paused or stopped)")
         }

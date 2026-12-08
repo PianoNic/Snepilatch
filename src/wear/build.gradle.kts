@@ -114,9 +114,8 @@ dependencies {
     // Kotify's Tidal tracks come as an HLS playlist.
     implementation("androidx.media3:media3-exoplayer-hls:1.10.1")
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
-    // Ambient mode, and the watch face's tap-to-return indicator while playing.
+    // Ambient mode.
     implementation("androidx.wear:wear:1.4.0")
-    implementation("androidx.wear:wear-ongoing:1.1.1")
     // The system keyboard and voice input for search.
     implementation("androidx.wear:wear-input:1.2.0")
     implementation("androidx.palette:palette-ktx:1.0.0")

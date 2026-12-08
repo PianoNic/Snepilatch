@@ -96,6 +96,11 @@ android {
             excludes += "/DebugProbesKt.bin"
         }
     }
+    testOptions {
+        unitTests {
+            isReturnDefaultValues = true
+        }
+    }
 }
 
 dependencies {
@@ -112,6 +117,15 @@ dependencies {
     // Ambient mode, and the watch face's tap-to-return indicator while playing.
     implementation("androidx.wear:wear:1.4.0")
     implementation("androidx.wear:wear-ongoing:1.1.1")
+    // The system keyboard and voice input for search.
+    implementation("androidx.wear:wear-input:1.2.0")
+    implementation("androidx.palette:palette-ktx:1.0.0")
+    // Downloads on the watch, run only on the network the user allows.
+    implementation("androidx.work:work-runtime-ktx:2.12.0")
+    // The now playing tile.
+    implementation("androidx.wear.tiles:tiles:1.6.2")
+    implementation("androidx.wear.protolayout:protolayout:1.4.2")
+    implementation("androidx.wear.protolayout:protolayout-material:1.4.2")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
@@ -120,4 +134,5 @@ dependencies {
     implementation(libs.androidx.compose.ui)
     implementation("androidx.wear.compose:compose-material3:1.7.2")
     implementation("androidx.wear.compose:compose-foundation:1.7.2")
+    testImplementation(libs.junit)
 }

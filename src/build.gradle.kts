@@ -21,6 +21,7 @@ detekt {
             "playback-core/src/main/java",
             "playback-core/src/test/java",
             "wear/src/main/java",
+            "wear/src/test/java",
         )
     )
 }

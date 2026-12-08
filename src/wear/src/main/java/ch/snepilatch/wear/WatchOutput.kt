@@ -35,7 +35,7 @@ object WatchOutput {
     @Volatile var speakerChosen = false
         private set
 
-    // A play waiting on the prompt's answer; runs once headphones connect or the speaker is chosen.
+    // A play waiting on the prompt's answer; runs only when the speaker is chosen on the prompt.
     @Volatile private var waiting: (() -> Unit)? = null
 
     fun watch(context: Context) {
@@ -53,7 +53,9 @@ object WatchOutput {
         val name = found?.let { it.productName?.toString()?.takeIf(String::isNotBlank) ?: "Headphones" }
         if (name != headphones.value) LokiLogger.i(TAG, "Output: ${name ?: "watch speaker"}")
         headphones.value = name
-        if (name != null) release()
+        // Headphones connecting answers the prompt, but the play waits for the user: a connect much
+        // later must never start the music on its own.
+        if (name != null) dismiss()
     }
 
     private fun headphoneTypes(): Set<Int> = buildSet {
@@ -69,7 +71,7 @@ object WatchOutput {
 
     /**
      * Runs [play] now when headphones are connected or the speaker was chosen; otherwise raises the
-     * prompt and runs it once either happens.
+     * prompt, and runs it if the speaker is chosen there.
      */
     fun whenSuitable(play: () -> Unit) {
         if (headphones.value != null || speakerChosen) return play()
@@ -92,6 +94,11 @@ object WatchOutput {
     private fun release() {
         prompt.value = false
         waiting?.also { waiting = null }?.invoke()
+    }
+
+    private fun dismiss() {
+        prompt.value = false
+        waiting = null
     }
 
     /** The system output switcher, or Bluetooth settings on a watch without one. */

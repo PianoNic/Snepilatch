@@ -6,6 +6,7 @@ import io.mockk.coVerifyOrder
 import kotify.api.playerstatus.DevicesInfo
 import kotify.api.playerstatus.PlayerStateData
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeout
 import org.junit.After
@@ -45,6 +46,7 @@ class ClaimBeforeQueueEditTest {
     @Test
     fun anOrphanedState_isClaimedBeforeTheEdit() {
         apply(cluster(hasActive = false, isOurs = false)) { rig.vm.nobodyActive }
+        rig.vm.isStreaming.value = true // the hand-back's track is loaded
 
         edit()
 
@@ -68,5 +70,20 @@ class ClaimBeforeQueueEditTest {
         edit()
 
         coVerify(exactly = 0) { rig.player.transferPlaybackHere(any()) }
+    }
+
+    /** The edit waits for the handed-back track to load, as the web player waits for track_loaded. */
+    @Test
+    fun theEditWaitsForTheHandedBackTrack() = runBlocking {
+        apply(cluster(hasActive = false, isOurs = false)) { rig.vm.nobodyActive }
+        rig.vm.isStreaming.value = true
+        rig.vm.isStreamLoading.value = true // committed, still loading
+        val job = launch(kotlinx.coroutines.Dispatchers.Default) { edit() }
+        delay(200)
+        coVerify(exactly = 0) { rig.player.addToQueue(any()) }
+
+        rig.vm.isStreamLoading.value = false
+        job.join()
+        coVerify(exactly = 1) { rig.player.addToQueue(listOf("spotify:track:a")) }
     }
 }

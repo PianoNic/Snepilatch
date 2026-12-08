@@ -1,5 +1,7 @@
 package ch.snepilatch.app.viewmodel
 
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.combine
 import ch.snepilatch.app.logic.relay.RelayCommand
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.launch
@@ -109,7 +111,15 @@ private suspend fun PlaybackViewModel.claimOrphanedState() {
     if (!nobodyActive) return
     val pc = SessionHolder.player ?: return
     LokiLogger.i("QueueEdits", "No device holds the state: claiming it before the edit")
-    if (!pc.transferPlaybackHere(restorePaused = true)) LokiLogger.w("QueueEdits", "Claim not confirmed, editing anyway")
+    if (!pc.transferPlaybackHere(restorePaused = true)) {
+        LokiLogger.w("QueueEdits", "Claim not confirmed, editing anyway")
+        return
+    }
+    // Then, as the web player waits for track_loaded: an edit sent while the hand-back still loads
+    // went unanswered for 30 s and was lost.
+    LokiLogger.i("QueueEdits", "Claimed: waiting for the handed-back track to load")
+    combine(isStreaming, isStreamLoading) { streaming, loading -> streaming && !loading }.first { it }
+    LokiLogger.i("QueueEdits", "Track loaded: editing")
 }
 
 /** Hide the visible next row so two quick presses walk successive entries before the echo. */

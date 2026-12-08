@@ -1,6 +1,7 @@
 package ch.snepilatch.app.viewmodel
 
 import android.content.Context
+import androidx.lifecycle.viewModelScope
 import ch.snepilatch.app.logic.download.DownloadFolder
 import ch.snepilatch.app.logic.download.Downloads
 import ch.snepilatch.app.logic.download.LocalFiles
@@ -38,6 +39,7 @@ object LivePlayback {
     fun register(vm: PlaybackViewModel) {
         this.vm = vm
         vm.addCloseable { if (this.vm === vm) this.vm = null }
+        StartupCache.follow(vm.viewModelScope, vm.playback)
     }
 
     /** For the Activity's ViewModel factory: the headless one if there is one, else a new one. */
@@ -48,7 +50,7 @@ object LivePlayback {
 
     internal fun startHeadless(): PlaybackViewModel = vm ?: PlaybackViewModel().also {
         headless = it
-        vm = it
+        register(it)
     }
 }
 

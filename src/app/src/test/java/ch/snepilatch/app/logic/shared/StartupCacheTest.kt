@@ -11,6 +11,9 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import java.nio.file.Files
 
 /** #901: the screens a launch opens on are the signed-in account's, never another's. */
@@ -46,5 +49,19 @@ class StartupCacheTest {
         StartupCache.savePlayback(PlaybackUiState(track = track))
 
         assertNull(StartupCache.restore(bob, PlaybackUiState()).track)
+    }
+
+    /** #1270: a track that changed after the screen was left is what the next launch opens on. */
+    @Test
+    fun aTrackChangeInTheBackground_isSaved() {
+        StartupCache.restore(alice, PlaybackUiState())
+        val playback = MutableStateFlow(PlaybackUiState(track = track, isPlaying = true))
+        val dispatcher = UnconfinedTestDispatcher()
+        StartupCache.follow(TestScope(dispatcher), playback, dispatcher)
+
+        val next = track.copy(uri = "spotify:track:b", name = "B")
+        playback.value = PlaybackUiState(track = next, isPlaying = true, positionMs = 3_000)
+
+        assertEquals("spotify:track:b", StartupCache.restore(alice, PlaybackUiState()).track?.uri)
     }
 }

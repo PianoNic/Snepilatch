@@ -12,6 +12,24 @@ package ch.snepilatch.wear
 internal fun startsPlaying(streaming: Boolean, userPlay: Boolean, paused: Boolean?): Boolean =
     streaming || userPlay || paused != true
 
+/** What one rotary event does to the volume: [direction] -1, 0 or +1, and the travel kept for the next. */
+internal data class VolumeStep(val direction: Int, val travel: Float)
+
+/**
+ * At most one volume step per rotary event: [pixels] add to the [travel] so far (a turn the other
+ * way starts over), and once they reach [perStep] the volume moves one step and the travel resets,
+ * however far a single event went.
+ */
+internal fun volumeStep(travel: Float, pixels: Float, perStep: Float): VolumeStep {
+    val sameWay = travel == 0f || (travel > 0f) == (pixels > 0f)
+    val total = (if (sameWay) travel else 0f) + pixels
+    return when {
+        total >= perStep -> VolumeStep(1, 0f)
+        total <= -perStep -> VolumeStep(-1, 0f)
+        else -> VolumeStep(0, total)
+    }
+}
+
 /**
  * Runs a Connect play or pause on the player only when the watch plays no file source: the phone's
  * rule for one (#1140), where Connect is kept paused, so its pushes (the echo of the watch's own

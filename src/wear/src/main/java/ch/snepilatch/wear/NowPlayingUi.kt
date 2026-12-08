@@ -20,6 +20,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.Dp
+import android.view.ViewConfiguration
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.foundation.focusable
 import androidx.compose.foundation.layout.Arrangement
@@ -138,8 +139,7 @@ private val PROGRESS_STROKE = 2.dp
 private const val ARC_START_DEGREES = -90f
 private const val FULL_CIRCLE_DEGREES = 360f
 
-// Crown travel for one volume step, and how long the level stays up after the crown stops.
-private const val PIXELS_PER_VOLUME_STEP = 40f
+// How long the volume level stays up after the crown or bezel stops.
 private const val VOLUME_SHOWN_MS = 1_500L
 private const val PERCENT = 100
 
@@ -304,6 +304,8 @@ private fun CrownVolume(active: Boolean, content: @Composable () -> Unit) {
     val audio = remember { context.getSystemService(AudioManager::class.java) }
     val focus = remember { FocusRequester() }
     var travel by remember { mutableFloatStateOf(0f) }
+    // One bezel detent, or one unit of crown scroll, as the system scales it: one volume step.
+    val perStep = remember { ViewConfiguration.get(context).scaledVerticalScrollFactor.coerceAtLeast(1f) }
     var level by remember { mutableIntStateOf(-1) }
     var turnedAt by remember { mutableLongStateOf(0L) }
     LaunchedEffect(active) { if (active) focus.requestFocus() }
@@ -314,12 +316,12 @@ private fun CrownVolume(active: Boolean, content: @Composable () -> Unit) {
     }
     val rotary = Modifier
         .onRotaryScrollEvent { event ->
-            travel += event.verticalScrollPixels
-            val steps = (travel / PIXELS_PER_VOLUME_STEP).toInt()
-            if (steps != 0) {
-                travel -= steps * PIXELS_PER_VOLUME_STEP
-                val direction = if (steps > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
-                repeat(kotlin.math.abs(steps)) { audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, direction, 0) }
+            val step = volumeStep(travel, event.verticalScrollPixels, perStep)
+            travel = step.travel
+            if (step.direction != 0) {
+                // ADJUST_RAISE and LOWER move one step of the stream's range and stop at its ends.
+                val adjust = if (step.direction > 0) AudioManager.ADJUST_RAISE else AudioManager.ADJUST_LOWER
+                audio.adjustStreamVolume(AudioManager.STREAM_MUSIC, adjust, 0)
                 val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
                 level = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * PERCENT / max
                 turnedAt = System.nanoTime()

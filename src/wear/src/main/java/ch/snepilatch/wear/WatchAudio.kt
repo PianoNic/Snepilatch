@@ -42,21 +42,26 @@ object WatchAudio {
 
     val switches: Switches by lazy {
         Switches(
-            offload = switch("debug.snepi.offload"),
-            dynamicScheduling = switch("debug.snepi.dynsched"),
-            bigBuffer = switch("debug.snepi.bigbuffer"),
+            offload = switch("debug.snepi.offload", default = true),
+            // Off: with offload it left the player spinning in BUFFERING on the Galaxy Watch 8.
+            dynamicScheduling = switch("debug.snepi.dynsched", default = false),
+            bigBuffer = switch("debug.snepi.bigbuffer", default = true),
         ).also {
             LokiLogger.i(TAG, "switches offload=${it.offload} dynsched=${it.dynamicScheduling} bigbuffer=${it.bigBuffer}")
         }
     }
 
-    /** On unless a dev build sets the property to 0. */
-    private fun switch(property: String): Boolean {
-        if (BuildConfig.FLAVOR != "dev") return true
+    /** [default], unless a dev build sets the property to 1 or 0. */
+    private fun switch(property: String, default: Boolean): Boolean {
+        if (BuildConfig.FLAVOR != "dev") return default
         val value = runCatching {
             ProcessBuilder("getprop", property).start().inputStream.bufferedReader().use { it.readText().trim() }
         }.getOrDefault("")
-        return value != "0"
+        return when (value) {
+            "1" -> true
+            "0" -> false
+            else -> default
+        }
     }
 
     private lateinit var audio: AudioManager
@@ -81,10 +86,6 @@ object WatchAudio {
             override fun onOffloadedPlayback(offloadedPlayback: Boolean) {
                 offloaded = offloadedPlayback
                 LokiLogger.i(TAG, "offloaded playback=$offloadedPlayback")
-            }
-
-            override fun onSleepingForOffloadChanged(sleepingForOffload: Boolean) {
-                LokiLogger.d(TAG, "sleeping for offload=$sleepingForOffload")
             }
         })
     }

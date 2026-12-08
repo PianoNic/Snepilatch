@@ -38,6 +38,7 @@ class WatchPlaybackService : MediaSessionService() {
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
         session = MediaSession.Builder(this, ConnectPlayer(exo)).setSessionActivity(open).build()
+        setMediaNotificationProvider(OngoingNotificationProvider(this))
         WatchPlayback.attach(exo)
     }
 

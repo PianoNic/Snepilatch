@@ -2,6 +2,7 @@ package ch.snepilatch.wear
 
 import android.content.Context
 import android.content.Intent
+import android.widget.Toast
 import androidx.core.net.toUri
 import androidx.media3.common.MediaItem
 import androidx.media3.common.MediaMetadata
@@ -11,8 +12,6 @@ import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.source.MediaSource
 import ch.snepilatch.app.logic.playback.ExoClock
 import ch.snepilatch.app.logic.playback.ExoClockEngine
-import ch.snepilatch.app.logic.playback.engine.SpfyCdnResolver
-import ch.snepilatch.app.logic.playback.engine.spfyDrmSource
 import ch.snepilatch.app.logic.shared.LokiLogger
 import kotify.api.playerconnect.PlayerConnect
 import kotify.api.playerstatus.AdvanceReason
@@ -20,7 +19,6 @@ import kotify.api.playerstatus.PlayerStateData
 import kotify.api.playerstatus.PlayerTrack
 import kotify.api.playerstatus.TrackChangeEvent
 import kotify.api.playerstatus.TrackChangeSource
-import kotify.cdn.SpfyPlayback
 import kotify.client.AuthExpiredException
 import kotify.config.DeviceProfile
 import kotify.session.Session
@@ -39,6 +37,10 @@ import java.util.Locale
 /**
  * The watch's one Kotify session and Connect device, and the ExoPlayer it plays through.
  *
+ * Kotify's state machine decides the track (queue, skips, shuffle, the advance at a track's end);
+ * the watch never plays Spfy's own stream. Its audio comes from the DRM-free sources in
+ * [WatchSources], and Connect is kept paused for them, as the phone keeps it for a file source (#1140).
+ *
  * Process scoped, like the phone's SessionHolder: the phone's login can arrive with no activity
  * open. Kotify's events land on its own threads; everything that touches ExoPlayer runs on main.
  */
@@ -47,7 +49,10 @@ object WatchPlayback {
     private const val DEVICE_NAME = "Snepilatch Watch"
     private const val PREV_RESTART_MS = 3_000L
     private const val SEEK_TOLERANCE_MS = 1_000L
-    private const val MAX_MIRROR_RETRIES = 2
+
+    // Tracks no source has, skipped in a row before the watch stops trying: the phone's limit.
+    private const val MAX_MISSES_IN_A_ROW = 3
+    private const val SOURCE_TAG = "WearSource"
 
     enum class Status { SIGNED_OUT, CONNECTING, READY, FAILED }
 
@@ -61,6 +66,8 @@ object WatchPlayback {
         val onWatch: Boolean = false,
         /** Another of the account's devices plays it. */
         val otherDeviceActive: Boolean = false,
+        /** Where the watch's audio comes from, while the watch plays. */
+        val provider: String? = null,
     )
 
     private val statusFlow = MutableStateFlow(Status.SIGNED_OUT)
@@ -76,10 +83,6 @@ object WatchPlayback {
     private lateinit var appContext: Context
 
     @Volatile private var player: PlayerConnect? = null
-
-    @Volatile private var spfy: SpfyPlayback? = null
-
-    @Volatile private var resolver: SpfyCdnResolver? = null
 
     @Volatile private var engine: ExoClockEngine? = null
 
@@ -103,14 +106,18 @@ object WatchPlayback {
 
     @Volatile private var exoPlaying = false
 
-    // onPlaybackId and onTrackChange race for one transition; either may come first.
-    @Volatile private var latestFileId: String? = null
+    // Set once Kotify hands the watch a track, until another device takes over: track changes are
+    // then the watch's to load, even while a track is between sources and nothing is loaded.
+    @Volatile private var ownsPlayback = false
 
-    @Volatile private var latestFileUri: String? = null
+    @Volatile private var missesInARow = 0
 
-    @Volatile private var waitingForFileId: TrackChangeEvent? = null
+    /** One track to load, on [sources] in order (the first is the one being tried). */
+    private data class Load(val track: PlayerTrack, val positionMs: Long, val play: Boolean, val sources: List<String>) {
+        val source: String? get() = sources.firstOrNull()
 
-    private data class Load(val track: PlayerTrack, val fileId: String, val positionMs: Long, val play: Boolean, val mirror: Int)
+        fun nextSource() = copy(sources = sources.drop(1))
+    }
 
     fun start(context: Context, cookies: Map<String, String>) {
         appContext = context.applicationContext
@@ -146,8 +153,8 @@ object WatchPlayback {
     }
 
     private suspend fun connect(cookies: Map<String, String>) {
-        // The phone's profile: the browser an Android Widevine CDM belongs to. Its device type also
-        // goes into the client token request, so a watch type would need Kotify to split the two.
+        // The phone's profile, the web player on Android Chrome. Its device type also goes into the
+        // client token request, so a watch type would need Kotify to split the two.
         val sess = Session(
             SessionConfig(
                 identifier = "kotify-android",
@@ -162,13 +169,10 @@ object WatchPlayback {
             failureFlow.value = "Signed out, sign in again"
             statusFlow.value = Status.FAILED
         }
-        val sp = SpfyPlayback(sess)
         val eng = ExoClockEngine({ loadedUri != null && loadedUri == kotifyUri })
         val pc = PlayerConnect(sess, deviceName = DEVICE_NAME, playbackEngine = eng)
         pc.setPersistedDeviceId(WatchPrefs.deviceId(appContext))
-        spfy = sp
         engine = eng
-        resolver = SpfyCdnResolver(sp).also { it.onResolved = { info -> player?.reportStreamResolved(info) } }
         player = pc
         wire(pc)
         pc.ready()
@@ -180,16 +184,6 @@ object WatchPlayback {
     private fun wire(pc: PlayerConnect) {
         pc.onState(::showState)
         pc.onTrackChange(::onTrackChange)
-        pc.onPlaybackId { fileId, uri ->
-            LokiLogger.i(TAG, "File id $fileId for ${uri ?: "?"}")
-            latestFileId = fileId
-            latestFileUri = uri
-            val waiting = waitingForFileId
-            if (waiting != null && (uri == null || uri == waiting.current?.uri)) {
-                waitingForFileId = null
-                begin(waiting, fileId)
-            }
-        }
         pc.onPlay { state ->
             if (!state.is_active_device) return@onPlay
             main.launch {
@@ -223,66 +217,85 @@ object WatchPlayback {
 
     private fun onTrackChange(event: TrackChangeEvent) {
         val track = event.current
-        LokiLogger.i(TAG, "Track change -> ${track?.uri} fileId=${event.currentFileId} source=${event.source}")
+        LokiLogger.i(TAG, "Track change -> ${track?.uri} source=${event.source}")
         kotifyUri = track?.uri
-        if (event.currentFileId != null) {
-            latestFileId = event.currentFileId
-            latestFileUri = track?.uri
-        }
         showTrack(track)
         // A state machine change means the server has this watch playing; otherwise only a track the
         // watch already plays moves on. A cluster push while another device plays is only shown.
         val handedHere = event.source == TrackChangeSource.STATE_MACHINE
-        if (track == null || (loadedUri == null && !handedHere)) return
+        if (track == null || (!ownsPlayback && !handedHere)) return
         if (track.uri == loadedUri && !exoEnded) return
-        val fileId = event.currentFileId ?: latestFileId?.takeIf { latestFileUri == track.uri }
-        if (fileId == null) {
-            LokiLogger.i(TAG, "Waiting for the file id of ${track.uri}")
-            waitingForFileId = event
-            return
-        }
-        begin(event, fileId)
+        ownsPlayback = true
+        val position = if (handedHere) event.positionMs ?: 0 else 0
+        load(Load(track, position, play = event.paused != true, sources = WatchSources.ORDER), pauseConnect = true)
     }
 
-    private fun begin(event: TrackChangeEvent, fileId: String) {
-        val track = event.current ?: return
-        val position = if (event.source == TrackChangeSource.STATE_MACHINE) event.positionMs ?: 0 else 0
-        load(Load(track, fileId, position, play = event.paused != true, mirror = 0))
-    }
-
-    private fun load(l: Load) {
-        if (WatchDrm.supported.value == false) {
-            LokiLogger.e(TAG, "No Widevine on this watch, not loading ${l.track.uri}")
-            return
-        }
-        val res = resolver ?: return
-        val sp = spfy ?: return
-        LokiLogger.i(TAG, "Loading ${l.track.uri} at ${l.positionMs}ms (play=${l.play}, mirror=${l.mirror})")
+    /**
+     * [first] on its sources in order until one has it; a track none has is skipped.
+     *
+     * With [pauseConnect], Connect is paused before the lookup, as the phone's resolveAndPlay does
+     * for a file source, and nothing resumes it once the stream is ready (the phone's
+     * shouldResumeConnectOnReady). A device that reports plays without fetching Spfy's stream or a
+     * license is an anomaly, and audio Spfy never delivered is not reported as played (#1140).
+     */
+    private fun load(first: Load, pauseConnect: Boolean = false) {
+        LokiLogger.i(TAG, "Loading ${first.track.uri} at ${first.positionMs}ms (play=${first.play}, sources=${first.sources})")
         loadJob?.cancel()
         loadJob = io.launch {
-            try {
-                val stream = res.resolveForFileId(l.fileId, l.mirror)
-                LokiLogger.i(TAG, "Resolved ${l.track.uri}: ${stream.mirrorCount} mirror(s), pssh=${stream.pssh != null}")
-                val item = MediaItem.Builder()
-                    .setMediaId(l.track.uri)
-                    .setUri(stream.cdnUrl)
-                    .setMediaMetadata(metadata(l.track))
-                    .build()
-                val source = spfyDrmSource(appContext, sp, item, stream.certificate, stream.pssh)
-                withContext(Dispatchers.Main) { playSource(l, source) }
-            } catch (e: CancellationException) {
-                throw e
-            } catch (e: Exception) {
-                LokiLogger.e(TAG, "Resolve failed for ${l.track.uri}", e)
+            val pc = player
+            if (pauseConnect && pc != null) command("pauseConnect") { pc.pause() }
+            var l: Load? = first.takeIf { it.source != null }
+            while (l != null) {
+                val loaded = mediaSourceFor(l)
+                if (loaded != null) {
+                    val ready = l
+                    withContext(Dispatchers.Main) { playSource(ready, loaded.first, loaded.second) }
+                    return@launch
+                }
+                l = l.nextSource().takeIf { it.source != null }
             }
+            noSourceHasIt(first.track.uri)
         }
     }
 
-    private fun playSource(l: Load, source: MediaSource) {
+    /** The media source and its provider name for [l]'s current source, or null when it has none. */
+    private suspend fun mediaSourceFor(l: Load): Pair<MediaSource, String>? {
+        val source = l.source ?: return null
+        val item = MediaItem.Builder().setMediaId(l.track.uri).setMediaMetadata(metadata(l.track))
+        return try {
+            WatchSources.resolve(appContext, l.track, source)?.let { info ->
+                WatchSources.mediaSource(appContext, info, item.build()) to info.provider
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            LokiLogger.w(SOURCE_TAG, "${l.track.uri} miss on $source: ${e.message}")
+            null
+        }
+    }
+
+    /** No source has the track: on to the next, as the phone does, unless that keeps happening. */
+    private suspend fun noSourceHasIt(trackUri: String) {
+        val name = nowPlayingFlow.value.title ?: trackUri
+        withContext(Dispatchers.Main) {
+            Toast.makeText(appContext, appContext.getString(R.string.no_source, name), Toast.LENGTH_SHORT).show()
+        }
+        if (missesInARow >= MAX_MISSES_IN_A_ROW) {
+            LokiLogger.w(SOURCE_TAG, "$trackUri: no source has it, $MAX_MISSES_IN_A_ROW in a row, stopping")
+            missesInARow = 0
+            return
+        }
+        missesInARow++
+        LokiLogger.w(SOURCE_TAG, "$trackUri: no source has it, skipping ($missesInARow/$MAX_MISSES_IN_A_ROW)")
+        val pc = player ?: return
+        command("skipUnmatched") { pc.localNext() }
+    }
+
+    private fun playSource(l: Load, source: MediaSource, provider: String) {
         val p = exo
         if (p == null) {
             LokiLogger.w(TAG, "No player service yet, starting it before ${l.track.uri} plays")
-            waitingForPlayer = { playSource(l, source) }
+            waitingForPlayer = { playSource(l, source, provider) }
             startService()
             return
         }
@@ -295,6 +308,7 @@ object WatchPlayback {
         p.playWhenReady = l.play
         p.prepare()
         if (l.play) WatchOutput.suggestHeadphones()
+        nowPlayingFlow.value = nowPlayingFlow.value.copy(provider = provider)
         refreshNowPlaying()
     }
 
@@ -315,6 +329,7 @@ object WatchPlayback {
     /** The service is going away with its ExoPlayer. Main thread. */
     fun detach() {
         exo = null
+        ownsPlayback = false
         loadedUri = null
         current = null
         refreshNowPlaying()
@@ -334,6 +349,7 @@ object WatchPlayback {
             when (playbackState) {
                 Player.STATE_READY -> if (!readyLogged) {
                     readyLogged = true
+                    missesInARow = 0
                     LokiLogger.i(TAG, "Stream ready: $loadedUri (playWhenReady=${exo?.playWhenReady}, pos=${exo?.currentPosition}ms)")
                 }
                 Player.STATE_ENDED -> ended()
@@ -358,11 +374,14 @@ object WatchPlayback {
             val pos = exo?.currentPosition ?: l.positionMs
             loadedUri = null
             current = null
-            if (l.mirror < MAX_MIRROR_RETRIES) {
-                load(l.copy(positionMs = pos, mirror = l.mirror + 1))
+            // A stream that fails to play is a miss on its source: the next source is tried.
+            val retry = l.copy(positionMs = pos).nextSource()
+            LokiLogger.i(TAG, "Retrying ${l.track.uri} on ${retry.source ?: "no source"}")
+            if (retry.source != null) {
+                load(retry)
             } else {
-                LokiLogger.e(TAG, "Every mirror failed for ${l.track.uri}, giving up on it")
                 refreshNowPlaying()
+                io.launch { noSourceHasIt(l.track.uri) }
             }
         }
     }
@@ -412,7 +431,7 @@ object WatchPlayback {
 
     fun next() {
         val pc = player ?: return
-        val local = loadedUri != null
+        val local = ownsPlayback
         io.launch { command("next") { if (local) pc.localNext(AdvanceReason.USER_SKIP) else pc.skipNext() } }
     }
 
@@ -425,8 +444,8 @@ object WatchPlayback {
         }
         val pos = p.currentPosition
         if (pos > PREV_RESTART_MS) {
+            // Not reported: Connect is kept paused, and a report to that only echoes a pause back (#1140).
             p.seekTo(0)
-            io.launch { command("restart") { pc.localSeek(0) } }
         } else {
             io.launch { command("previous") { pc.localPrevious(pos) } }
         }
@@ -455,8 +474,9 @@ object WatchPlayback {
     private fun showState(state: PlayerStateData) {
         lastState = state
         state.track?.uri?.let { kotifyUri = it }
-        if (state.has_active_device && !state.is_active_device && loadedUri != null) {
+        if (state.has_active_device && !state.is_active_device && ownsPlayback) {
             LokiLogger.i(TAG, "Playback moved to another device, stopping the watch's stream")
+            ownsPlayback = false
             loadedUri = null
             loadJob?.cancel()
             main.launch {
@@ -485,6 +505,7 @@ object WatchPlayback {
         nowPlayingFlow.value = nowPlayingFlow.value.copy(
             isPlaying = if (onWatch) exoPlaying else state?.isActuallyPlaying == true,
             onWatch = onWatch,
+            provider = nowPlayingFlow.value.provider.takeIf { onWatch },
             otherDeviceActive = state?.let { it.has_active_device && !it.is_active_device } == true,
         )
     }

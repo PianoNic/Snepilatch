@@ -113,9 +113,9 @@ cp build/libs/KotifyClient-obfuscated.jar ../Snepilatch/src/app/libs/KotifyClien
 
 ## Modules: `:app`, `:playback-core`, `:wear`
 
-`:playback-core` holds what the phone and the Wear OS app both play through (`SpfyCdnResolver`, `KotifyDrmCallback`, `spfyDrmSource`, `WidevineLicenser`, the PSSH injection, `ExoClockEngine`, `LokiLogger`), in their original packages so `:app` imports did not change. It compiles against the Kotify jar `compileOnly`; each app ships the jar itself. The Widevine origin reaches it through `WidevineOrigin.provider`, which each app sets at startup (`AppSettings.load` on the phone).
+`:playback-core` holds playback pieces in their original packages, so `:app` imports did not change: the Spfy stream path (`SpfyCdnResolver`, `KotifyDrmCallback`, `spfyDrmSource`, `WidevineLicenser`, the PSSH injection), `ExoClockEngine`, `LokiLogger`, and the DRM-free sources the watch also plays from (`YouTubeMusicSource`, `DeezerDecryptProxy`, `DeezerBlockCipher`). The tests of the moved sources live there too, so run `./gradlew :playback-core:testDebugUnitTest` as well. It compiles against the Kotify jar `compileOnly`; each app ships the jar itself. The Widevine origin reaches it through `WidevineOrigin.provider`, which `AppSettings.load` sets.
 
-`:wear` shares the phone's applicationId and flavors, which is what lets the Wear Data Layer pair them: the watch asks on `/snepilatch/login-request`, the phone's `WearLoginService` answers on `/snepilatch/login` with its cookies. It reuses `app/libs/KotifyClient.jar` and `app/src/main/jniLibs` in place. Verify with `./gradlew :wear:assembleDevDebug` alongside the usual three.
+`:wear` shares the phone's applicationId and flavors, which is what lets the Wear Data Layer pair them: the watch asks on `/snepilatch/login-request`, the phone's `WearLoginService` answers on `/snepilatch/login` with its cookies. The watch is a Connect device whose track comes from Kotify's state machine, but it never plays Spfy's stream: its audio is YouTube Music, then Kotify's lossless chain, and Connect is kept paused for it as the phone keeps it for a file source (#1140). It reuses `app/libs/KotifyClient.jar` and `app/src/main/jniLibs` in place. Verify with `./gradlew :wear:assembleDevDebug` alongside the usual three.
 
 ## Logging
 

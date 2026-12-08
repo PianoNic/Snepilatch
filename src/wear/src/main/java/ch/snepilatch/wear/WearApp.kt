@@ -2,11 +2,9 @@ package ch.snepilatch.wear
 
 import android.app.Application
 import android.provider.Settings
-import ch.snepilatch.app.logic.playback.engine.WidevineOrigin
 import ch.snepilatch.app.logic.shared.LokiLogger
 import kotify.utils.LogBackend
 import kotify.utils.Logger
-import kotlin.concurrent.thread
 
 class WearApp : Application() {
     override fun onCreate() {
@@ -25,8 +23,6 @@ class WearApp : Application() {
             override fun error(msg: String) { LokiLogger.e("Kotify", msg) }
             override fun debug(msg: String) { if (isDebugEnabled) LokiLogger.d("Kotify", msg) }
         })
-        WidevineOrigin.provider = { WatchPrefs.widevineOrigin(this) }
-        thread(name = "WearDrmCheck") { WatchDrm.check() }
         WatchOutput.watch(this)
     }
 }

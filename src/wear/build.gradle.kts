@@ -106,10 +106,16 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("androidx.media3:media3-exoplayer:1.10.1")
     implementation("androidx.media3:media3-session:1.10.1")
+    // Kotify's Tidal tracks come as an HLS playlist.
+    implementation("androidx.media3:media3-exoplayer-hls:1.10.1")
     implementation("com.google.android.gms:play-services-wearable:20.0.1")
+    // Ambient mode, and the watch face's tap-to-return indicator while playing.
+    implementation("androidx.wear:wear:1.4.0")
+    implementation("androidx.wear:wear-ongoing:1.1.1")
     implementation("io.coil-kt:coil-compose:2.7.0")
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.activity.compose)
+    implementation("androidx.lifecycle:lifecycle-runtime-compose:2.10.0")
     implementation(platform(libs.androidx.compose.bom))
     implementation(libs.androidx.compose.ui)
     implementation("androidx.wear.compose:compose-material3:1.7.2")

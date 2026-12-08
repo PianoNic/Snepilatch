@@ -22,7 +22,13 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
+import androidx.compose.foundation.background
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.repeatOnLifecycle
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -41,18 +47,20 @@ import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+// The progress ring's refresh, at most this often and only while the screen is on and interactive.
 private const val POSITION_REFRESH_MS = 1_000L
-private const val ART_ALPHA = 0.35f
+private const val COVER_DP = 36
+private val AMBIENT_TEXT = Color(0xFF9E9E9E)
 
+/** Pure black everywhere (OLED); [ambient] shows only the title and artist, and nothing moves. */
 @Composable
-fun WatchApp() {
+fun WatchApp(ambient: Boolean) {
     MaterialTheme {
         val status by WatchPlayback.status.collectAsState()
-        val widevine by WatchDrm.supported.collectAsState()
         val prompt by WatchOutput.prompt.collectAsState()
-        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Color.Black), contentAlignment = Alignment.Center) {
             when {
-                widevine == false -> Message(stringResource(R.string.no_widevine))
+                ambient -> AmbientNowPlaying(status == WatchPlayback.Status.READY)
                 prompt -> OutputPrompt()
                 status == WatchPlayback.Status.SIGNED_OUT -> SignIn()
                 status == WatchPlayback.Status.CONNECTING -> Connecting()
@@ -61,11 +69,6 @@ fun WatchApp() {
             }
         }
     }
-}
-
-@Composable
-private fun Message(text: String) {
-    Text(text, textAlign = TextAlign.Center, modifier = Modifier.padding(24.dp))
 }
 
 @Composable
@@ -93,12 +96,20 @@ private fun SignIn() {
 }
 
 @Composable
-private fun Connecting() {
-    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        CircularProgressIndicator(Modifier.size(40.dp))
-        Spacer(Modifier.height(8.dp))
-        Text(stringResource(R.string.connecting))
+private fun AmbientNowPlaying(ready: Boolean) {
+    if (!ready) return
+    val np by WatchPlayback.nowPlaying.collectAsState()
+    val title = np.title ?: return
+    Column(Modifier.padding(horizontal = 28.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+        Text(title, color = AMBIENT_TEXT, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
+        np.artist?.let { Text(it, color = AMBIENT_TEXT, maxLines = 1, overflow = TextOverflow.Ellipsis) }
     }
+}
+
+// Text only: an indeterminate spinner would animate the whole time it waits.
+@Composable
+private fun Connecting() {
+    Text(stringResource(R.string.connecting))
 }
 
 @Composable
@@ -141,28 +152,32 @@ private fun NowPlaying() {
     val np by WatchPlayback.nowPlaying.collectAsState()
     val headphones by WatchOutput.headphones.collectAsState()
     var position by remember { mutableLongStateOf(0L) }
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    // Only while resumed: a screen that goes off pauses the activity, and the ticker with it.
     LaunchedEffect(np.isPlaying, np.title) {
-        while (true) {
-            position = WatchPlayback.positionMs()
-            if (!np.isPlaying) break
-            delay(POSITION_REFRESH_MS)
+        lifecycle.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                position = WatchPlayback.positionMs()
+                if (!np.isPlaying) break
+                delay(POSITION_REFRESH_MS)
+            }
         }
     }
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        np.artUrl?.let { url ->
-            AsyncImage(
-                model = url,
-                contentDescription = null,
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize().alpha(ART_ALPHA),
-            )
-        }
         val progress = if (np.durationMs > 0) (position.toFloat() / np.durationMs).coerceIn(0f, 1f) else 0f
         CircularProgressIndicator(progress = { progress }, modifier = Modifier.fillMaxSize().padding(2.dp))
         Column(
             Modifier.fillMaxWidth().padding(horizontal = 28.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            np.artUrl?.let { url ->
+                AsyncImage(
+                    model = url,
+                    contentDescription = null,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier.size(COVER_DP.dp).clip(CircleShape),
+                )
+            }
             Text(
                 np.title ?: stringResource(R.string.nothing_playing),
                 style = MaterialTheme.typography.titleSmall,
@@ -172,6 +187,14 @@ private fun NowPlaying() {
             )
             np.artist?.let {
                 Text(it, style = MaterialTheme.typography.bodySmall, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+            np.provider?.let {
+                Text(
+                    stringResource(R.string.playing_from, it),
+                    style = MaterialTheme.typography.labelSmall,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
             }
             if (np.otherDeviceActive) {
                 Text(stringResource(R.string.playing_on_other), style = MaterialTheme.typography.labelSmall)

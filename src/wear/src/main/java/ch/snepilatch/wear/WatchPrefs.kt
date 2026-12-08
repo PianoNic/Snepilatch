@@ -8,16 +8,14 @@ import java.security.SecureRandom
 
 /**
  * The watch's own app-private store: the login cookies the phone sent (a flat JSON object of
- * cookie name to value, the shape the phone's CookieManager keeps), the Connect device id and the
- * Widevine origin. Plain SharedPreferences, as on the phone.
+ * cookie name to value, the shape the phone's CookieManager keeps) and the Connect device id.
+ * Plain SharedPreferences, as on the phone.
  */
 object WatchPrefs {
     private const val PREFS = "watch_prefs"
     private const val KEY_COOKIES = "cookies"
     private const val KEY_DEVICE_ID = "device_id"
-    private const val KEY_ORIGIN = "widevine_origin"
     private const val DEVICE_ID_BYTES = 20
-    private const val ORIGIN_BYTES = 16
     private const val DEV_COOKIE_FILE = "cookies.json"
 
     private fun prefs(ctx: Context) = ctx.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -60,9 +58,6 @@ object WatchPrefs {
 
     /** The same Connect device id every launch, so a new registration replaces the last one. */
     fun deviceId(ctx: Context): String = stored(ctx, KEY_DEVICE_ID) { hex(DEVICE_ID_BYTES, "%02x") }
-
-    /** The Widevine origin for the life of the install, in Chrome's shape (32 uppercase hex chars). */
-    fun widevineOrigin(ctx: Context): String = stored(ctx, KEY_ORIGIN) { hex(ORIGIN_BYTES, "%02X") }
 
     private fun stored(ctx: Context, key: String, create: () -> String): String {
         val prefs = prefs(ctx)

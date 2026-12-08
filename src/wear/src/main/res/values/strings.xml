@@ -8,7 +8,8 @@
     <string name="sign_in_phone_signed_out">Sign in on your phone first, then try again</string>
     <string name="connecting">Connecting…</string>
     <string name="retry">Retry</string>
-    <string name="no_widevine">This watch cannot play protected audio</string>
+    <string name="playing_from">Playing from %1$s</string>
+    <string name="no_source">No source has %1$s, skipping</string>
     <string name="nothing_playing">Nothing playing</string>
     <string name="playing_on_other">Playing on another device</string>
     <string name="play">Play</string>

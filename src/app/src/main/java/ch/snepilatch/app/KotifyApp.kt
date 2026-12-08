@@ -1,5 +1,7 @@
 package ch.snepilatch.app
 
+import android.os.Build
+import android.app.ActivityManager
 import android.app.Application
 import android.provider.Settings
 import coil.ImageLoader
@@ -58,6 +60,8 @@ class KotifyApp : Application(), ImageLoaderFactory {
             )
         }
 
+        logLastExit()
+
         // Always wired, even before logging is enabled: LokiLogger no-ops until init() has run,
         // so this picks up KotifyClient logs immediately if the user turns logging on later.
         // Debug builds also get the library's debug lines (which device a command was for, the
@@ -68,5 +72,21 @@ class KotifyApp : Application(), ImageLoaderFactory {
             override fun error(msg: String) { LokiLogger.e("Kotify", msg) }
             override fun debug(msg: String) { if (isDebugEnabled) LokiLogger.d("Kotify", msg) }
         })
+    }
+
+    /**
+     * Why the previous process ended, as Android recorded it (#1291). Playback stopped at track ends
+     * in the background with no crash; the reason (low memory, frozen, killed by the system) and the
+     * importance it had then (125 a foreground service, 400 cached) tell which.
+     */
+    private fun logLastExit() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val exit = getSystemService(ActivityManager::class.java)
+            ?.getHistoricalProcessExitReasons(packageName, 0, 1)?.firstOrNull() ?: return
+        LokiLogger.i(
+            "AppExit",
+            "Last exit: reason=${exit.reason} status=${exit.status} importance=${exit.importance} " +
+                "pss=${exit.pss}kB at ${exit.timestamp} (${exit.description})",
+        )
     }
 }

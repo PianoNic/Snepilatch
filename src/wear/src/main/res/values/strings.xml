@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Snepilatch</string>
+    <string name="sign_in_prompt">Open Snepilatch on your phone to sign in</string>
+    <string name="sign_in_button">Sign in with phone</string>
+    <string name="sign_in_sent">Asked %1$d phone(s), waiting for the login…</string>
+    <string name="sign_in_no_phone">No phone connected</string>
+    <string name="sign_in_phone_signed_out">Sign in on your phone first, then try again</string>
+    <string name="connecting">Connecting…</string>
+    <string name="retry">Retry</string>
+    <string name="no_widevine">This watch cannot play protected audio</string>
+    <string name="nothing_playing">Nothing playing</string>
+    <string name="playing_on_other">Playing on another device</string>
+    <string name="play">Play</string>
+    <string name="pause">Pause</string>
+    <string name="previous">Previous</string>
+    <string name="next">Next</string>
+    <string name="volume">Volume</string>
+    <string name="output">Audio output</string>
+    <string name="output_speaker">Watch speaker</string>
+    <string name="output_prompt">Connect headphones to listen</string>
+    <string name="output_choose">Choose headphones</string>
+    <string name="output_use_speaker">Play on watch speaker</string>
+</resources>

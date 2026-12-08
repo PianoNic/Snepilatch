@@ -111,6 +111,12 @@ cp build/libs/KotifyClient-obfuscated.jar ../Snepilatch/src/app/libs/KotifyClien
 
 **Symptom of a stale jar:** `:app:compileProdDebugKotlin` fails with a wall of unresolved references in `PlaybackViewModel.kt` (`onAd`, `onSeek`, `artistNames`, `passthroughUrl`, `saveToLibrary`, wrong `playTrack` arity). That is the committed jar lagging the app source; rebuild it with the recipe above. It is not a bug in whatever file you were editing.
 
+## Modules: `:app`, `:playback-core`, `:wear`
+
+`:playback-core` holds what the phone and the Wear OS app both play through (`SpfyCdnResolver`, `KotifyDrmCallback`, `spfyDrmSource`, `WidevineLicenser`, the PSSH injection, `ExoClockEngine`, `LokiLogger`), in their original packages so `:app` imports did not change. It compiles against the Kotify jar `compileOnly`; each app ships the jar itself. The Widevine origin reaches it through `WidevineOrigin.provider`, which each app sets at startup (`AppSettings.load` on the phone).
+
+`:wear` shares the phone's applicationId and flavors, which is what lets the Wear Data Layer pair them: the watch asks on `/snepilatch/login-request`, the phone's `WearLoginService` answers on `/snepilatch/login` with its cookies. It reuses `app/libs/KotifyClient.jar` and `app/src/main/jniLibs` in place. Verify with `./gradlew :wear:assembleDevDebug` alongside the usual three.
+
 ## Logging
 
 `LokiLogger` posts structured logs to a Loki endpoint when `loki.endpoint` is set in `local.properties` (gitignored). Without it, logs go to `Log.i/d/e` only.

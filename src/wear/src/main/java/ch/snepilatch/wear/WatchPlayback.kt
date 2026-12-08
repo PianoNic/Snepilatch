@@ -177,20 +177,24 @@ object WatchPlayback : StreamOwner {
     private fun wire(pc: PlayerConnect) {
         pc.onState(::showState)
         pc.onTrackChange(::onTrackChange)
+        // The watch's audio is always a file source, for which Connect is kept paused on purpose
+        // (#1140): its play and pause, the echo of the watch's own pauseConnect included, say
+        // nothing about the audio. ExoPlayer alone decides; the watch's buttons, headset buttons and
+        // audio focus still pause it.
         pc.onPlay { state ->
             if (!state.is_active_device || WatchOffline.active) return@onPlay
             main.launch {
-                if (WatchStream.loadedUri == null) return@launch
-                LokiLogger.i(TAG, "Remote play")
-                WatchStream.play()
+                val fileSource = WatchStream.loadedUri != null
+                val applied = connectMovesPlayer(fileSource) { WatchStream.play() }
+                LokiLogger.i(TAG, "Remote play ${if (applied) "applied" else "ignored: file source, Connect is kept paused"}")
             }
         }
         pc.onPause {
             if (WatchOffline.active) return@onPause
             main.launch {
-                if (WatchStream.loadedUri == null) return@launch
-                LokiLogger.i(TAG, "Remote pause")
-                WatchStream.pause()
+                val fileSource = WatchStream.loadedUri != null
+                val applied = connectMovesPlayer(fileSource) { WatchStream.pause() }
+                LokiLogger.i(TAG, "Remote pause ${if (applied) "applied" else "ignored: file source, Connect is kept paused"}")
             }
         }
         pc.onSeek { positionMs -> main.launch { remoteSeek(positionMs) } }

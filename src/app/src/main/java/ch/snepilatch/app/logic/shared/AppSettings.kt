@@ -3,6 +3,7 @@ package ch.snepilatch.app.logic.shared
 import android.content.Context
 import ch.snepilatch.app.data.PlayerShortcut
 import ch.snepilatch.app.logic.playback.MusicPlaybackService
+import ch.snepilatch.app.logic.playback.engine.WidevineOrigin
 import kotlinx.coroutines.flow.MutableStateFlow
 
 /**
@@ -165,6 +166,7 @@ object AppSettings {
 
     fun load(context: Context) {
         appContext = context.applicationContext
+        WidevineOrigin.provider = ::widevineOrigin
         val prefs = prefs(context)
         // Before the order existed one source was chosen, kept under audio_source; it becomes an order of one.
         sourceOrder.value = sourceOrderFrom(prefs.getString("audio_source_order", null), prefs.getString("audio_source", null))

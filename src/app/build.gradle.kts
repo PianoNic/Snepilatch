@@ -106,6 +106,9 @@ android {
 
 dependencies {
     implementation(files("libs/KotifyClient.jar"))
+    implementation(project(":playback-core"))
+    // Answers the watch app's sign-in request with this phone's saved login.
+    implementation("com.google.android.gms:play-services-wearable:20.0.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.2")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.9.0")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")

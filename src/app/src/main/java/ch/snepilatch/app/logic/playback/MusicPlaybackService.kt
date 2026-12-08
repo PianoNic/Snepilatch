@@ -50,9 +50,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.launch
 import ch.snepilatch.app.logic.shared.SessionHolder
-import ch.snepilatch.app.logic.playback.engine.KotifyDrmCallback
-import ch.snepilatch.app.logic.playback.engine.PsshInjectingDrmSessionManager
-import ch.snepilatch.app.logic.playback.engine.widevineWithCertificate
+import ch.snepilatch.app.logic.playback.engine.spfyDrmSource
 import ch.snepilatch.app.logic.shared.normalizeSpfyImageUrl
 
 class MusicPlaybackService : MediaBrowserServiceCompat() {
@@ -1211,25 +1209,11 @@ class MusicPlaybackService : MediaBrowserServiceCompat() {
         return ProgressiveMediaSource.Factory(factory).createMediaSource(item)
     }
 
-    /**
-     * Progressive Widevine source whose license goes through Kotify, on a CDM with the service
-     * certificate set. With [psshBase64] (from Spfy's seektable) the PSSH is injected into the DRM
-     * session: many Spfy files are cenc-encrypted but embed no Widevine pssh box, so ExoPlayer's
-     * default in-file DRM throws MissingSchemeDataException and plays silent.
-     */
-    @OptIn(UnstableApi::class)
+    /** The Spfy Widevine source (see [spfyDrmSource]), licensed through the process's session. */
     private fun buildDrmSource(url: String, certificate: ByteArray?, psshBase64: String?): MediaSource {
         val playback = SessionHolder.spfyPlayback ?: error("No SpfyPlayback to license with")
-        val base = androidx.media3.exoplayer.drm.DefaultDrmSessionManager.Builder()
-            .setUuidAndExoMediaDrmProvider(C.WIDEVINE_UUID) { uuid -> widevineWithCertificate(uuid, certificate) }
-            .setMultiSession(true)
-            .build(KotifyDrmCallback(playback))
-        val manager = psshBase64?.let {
-            PsshInjectingDrmSessionManager(base, android.util.Base64.decode(it, android.util.Base64.DEFAULT))
-        } ?: base
-        return ProgressiveMediaSource.Factory(DefaultDataSource.Factory(this))
-            .setDrmSessionManagerProvider { manager }
-            .createMediaSource(MediaItem.Builder().setMediaId(url).setUri(url).build())
+        val item = MediaItem.Builder().setMediaId(url).setUri(url).build()
+        return spfyDrmSource(this, playback, item, certificate, psshBase64)
     }
 
     @OptIn(UnstableApi::class)

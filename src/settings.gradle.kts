@@ -25,4 +25,6 @@ dependencyResolutionManagement {
 
 rootProject.name = "Snepilatch"
 include(":app")
+include(":playback-core")
+include(":wear")
  

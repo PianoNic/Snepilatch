@@ -46,13 +46,8 @@ class WatchPlaybackService : MediaSessionService() {
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
             // The playback loop sleeps until it has work, instead of waking every 10 ms.
-            .experimentalSetDynamicSchedulingEnabled(true)
-            // A big buffer, filled in bursts: the radio and the loading thread sleep in between.
-            .setLoadControl(
-                DefaultLoadControl.Builder()
-                    .setBufferDurationsMs(MIN_BUFFER_MS, MAX_BUFFER_MS, START_BUFFER_MS, REBUFFER_MS)
-                    .build()
-            )
+            .experimentalSetDynamicSchedulingEnabled(WatchAudio.switches.dynamicScheduling)
+            .setLoadControl(loadControl())
             .build()
         WatchAudio.configure(exo)
         exo.addListener(WatchStream.listener)
@@ -90,6 +85,15 @@ class WatchPlaybackService : MediaSessionService() {
         } else {
             LokiLogger.i(TAG, "left foreground (paused or stopped)")
         }
+    }
+
+    /** A big buffer filled in bursts, so the radio and the loading thread sleep in between; else Media3's default. */
+    @OptIn(UnstableApi::class)
+    private fun loadControl(): DefaultLoadControl {
+        if (!WatchAudio.switches.bigBuffer) return DefaultLoadControl()
+        return DefaultLoadControl.Builder()
+            .setBufferDurationsMs(MIN_BUFFER_MS, MAX_BUFFER_MS, START_BUFFER_MS, REBUFFER_MS)
+            .build()
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session

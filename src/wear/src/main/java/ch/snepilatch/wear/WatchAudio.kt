@@ -30,6 +30,35 @@ object WatchAudio {
 
     @Volatile private var offloaded = false
 
+    // Offload is turned off for the rest of the process once it stalls a track.
+    @Volatile private var offloadOn = false
+
+    // Buffered ahead of the position while still buffering, with nothing more loading: the audio is
+    // there but the offloaded sink does not take it.
+    private const val STALL_AHEAD_MS = 5_000L
+
+    /** The player switches; a dev build reads them from system properties to compare on a device. */
+    data class Switches(val offload: Boolean, val dynamicScheduling: Boolean, val bigBuffer: Boolean)
+
+    val switches: Switches by lazy {
+        Switches(
+            offload = switch("debug.snepi.offload"),
+            dynamicScheduling = switch("debug.snepi.dynsched"),
+            bigBuffer = switch("debug.snepi.bigbuffer"),
+        ).also {
+            LokiLogger.i(TAG, "switches offload=${it.offload} dynsched=${it.dynamicScheduling} bigbuffer=${it.bigBuffer}")
+        }
+    }
+
+    /** On unless a dev build sets the property to 0. */
+    private fun switch(property: String): Boolean {
+        if (BuildConfig.FLAVOR != "dev") return true
+        val value = runCatching {
+            ProcessBuilder("getprop", property).start().inputStream.bufferedReader().use { it.readText().trim() }
+        }.getOrDefault("")
+        return value != "0"
+    }
+
     private lateinit var audio: AudioManager
 
     fun init(context: Context) {
@@ -44,15 +73,10 @@ object WatchAudio {
         LokiLogger.i(TAG, "offload aac supported=$aac, opus supported=$opus: asking the sources for $preferredMime")
     }
 
-    /** Offload on where the format allows it; gapless and speed changes are not required of it. */
+    /** Offload on where the format allows it (and the switch does); gapless and speed changes are not required of it. */
     @OptIn(UnstableApi::class)
     fun configure(player: ExoPlayer) {
-        val offload = AudioOffloadPreferences.Builder()
-            .setAudioOffloadMode(AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
-            .setIsGaplessSupportRequired(false)
-            .setIsSpeedChangeSupportRequired(false)
-            .build()
-        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setAudioOffloadPreferences(offload).build()
+        if (switches.offload) setOffload(player, AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_ENABLED)
         player.addAudioOffloadListener(object : ExoPlayer.AudioOffloadListener {
             override fun onOffloadedPlayback(offloadedPlayback: Boolean) {
                 offloaded = offloadedPlayback
@@ -63,6 +87,32 @@ object WatchAudio {
                 LokiLogger.d(TAG, "sleeping for offload=$sleepingForOffload")
             }
         })
+    }
+
+    @OptIn(UnstableApi::class)
+    private fun setOffload(player: ExoPlayer, mode: Int) {
+        val offload = AudioOffloadPreferences.Builder()
+            .setAudioOffloadMode(mode)
+            .setIsGaplessSupportRequired(false)
+            .setIsSpeedChangeSupportRequired(false)
+            .build()
+        player.trackSelectionParameters = player.trackSelectionParameters.buildUpon().setAudioOffloadPreferences(offload).build()
+        offloadOn = mode != AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED
+    }
+
+    /**
+     * A track stuck buffering with audio buffered and nothing more loading is offload not taking it
+     * (seen with YouTube's fragmented MP4 on the Galaxy Watch 8), and the playback loop spins while
+     * it waits. Offload goes off, and ExoPlayer moves the track to decoding at the same position.
+     * Checked on each state and loading change, never on a timer.
+     */
+    @OptIn(UnstableApi::class)
+    fun recoverFromStall(player: ExoPlayer) {
+        if (!offloadOn || player.playbackState != androidx.media3.common.Player.STATE_BUFFERING || player.isLoading) return
+        val ahead = player.bufferedPosition - player.currentPosition
+        if (ahead < STALL_AHEAD_MS) return
+        LokiLogger.w(TAG, "offload stalled at ${player.currentPosition}ms with ${ahead}ms buffered, decoding instead from here on")
+        setOffload(player, AudioOffloadPreferences.AUDIO_OFFLOAD_MODE_DISABLED)
     }
 
     /** One line per track: its format, whether the watch can offload it, and whether it is. */

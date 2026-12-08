@@ -237,6 +237,14 @@ object WatchStream {
 
     fun hasPlayer() = exo != null
 
+    private fun stateName(state: Int) = when (state) {
+        Player.STATE_IDLE -> "IDLE"
+        Player.STATE_BUFFERING -> "BUFFERING"
+        Player.STATE_READY -> "READY"
+        Player.STATE_ENDED -> "ENDED"
+        else -> state.toString()
+    }
+
     /** Installed on the service's ExoPlayer. */
     val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) {
@@ -248,7 +256,17 @@ object WatchStream {
             }
         }
 
+        override fun onIsLoadingChanged(isLoading: Boolean) {
+            val p = exo ?: return
+            LokiLogger.d(TAG, "loading=$isLoading state=${stateName(p.playbackState)} pos=${p.currentPosition} buffered=${p.bufferedPosition}")
+            WatchAudio.recoverFromStall(p)
+        }
+
         override fun onPlaybackStateChanged(playbackState: Int) {
+            exo?.let { p ->
+                LokiLogger.d(TAG, "state=${stateName(playbackState)} pos=${p.currentPosition} buffered=${p.bufferedPosition} loading=${p.isLoading}")
+                WatchAudio.recoverFromStall(p)
+            }
             when (playbackState) {
                 Player.STATE_READY -> if (!readyLogged) {
                     readyLogged = true

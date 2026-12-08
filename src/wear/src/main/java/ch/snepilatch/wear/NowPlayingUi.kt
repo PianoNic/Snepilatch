@@ -97,14 +97,25 @@ private const val Y_ARTIST = 0.27f
 private const val Y_TRANSPORT = 0.50f
 private const val Y_ACTIONS = 0.74f
 private const val Y_QUEUE = 0.86f
-private const val GLYPH = 0.13f
-private const val SKIP_TOUCH = 0.2f
+
+// Glyph sizes are of the visible shape. An icon's shape fills only part of its viewport (the skip
+// icons half of it), so each icon is drawn at visible size / fill to land on the measured size.
+private const val SKIP_VISIBLE = 0.14f
+private const val SKIP_FILL = 0.5f
+private const val SKIP_TOUCH = 0.28f
 private const val PLAY_SIZE = 0.28f
 private const val PLAY_GLYPH = 0.15f
-private const val ACTION_TOUCH = 0.16f
-private const val ACTION_GLYPH = 0.09f
-private const val QUEUE_TOUCH = 0.13f
-private const val QUEUE_GLYPH = 0.07f
+private const val ACTION_VISIBLE = 0.12f
+private const val HEADPHONES_FILL = 0.79f
+private const val WATCH_FILL = 1f
+private const val LIKE_FILL = 0.83f
+private const val ACTION_TOUCH = 0.18f
+private const val QUEUE_VISIBLE = 0.12f
+private const val QUEUE_FILL = 0.75f
+private const val QUEUE_TOUCH = 0.18f
+
+// Never a tap target smaller than this, whatever the screen.
+private val MIN_TOUCH = 48.dp
 private const val TEXT_INSET = 0.16f
 private val TITLE_HALF_HEIGHT = 10.dp
 private val ARTIST_HALF_HEIGHT = 8.dp
@@ -188,7 +199,7 @@ private fun NowPlayingLayout(np: WatchPlayback.NowPlaying, accent: Color, onQueu
         val d = minOf(maxWidth, maxHeight)
         val area = DpSize(maxWidth, maxHeight)
         TrackTitle(np, accent, d)
-        val glyph = d * GLYPH
+        val glyph = d * (SKIP_VISIBLE / SKIP_FILL)
         val previous = stringResource(R.string.previous)
         RoundButton(area, X_PREVIOUS to Y_TRANSPORT, d * SKIP_TOUCH, previous, { WatchPlayback.previous() }) {
             Icon(painterResource(R.drawable.ic_skip_previous_rounded), null, Modifier.size(glyph), tint = Color.White)
@@ -212,7 +223,7 @@ private fun NowPlayingLayout(np: WatchPlayback.NowPlaying, accent: Color, onQueu
             Icon(
                 painterResource(if (headphones != null) R.drawable.ic_headphones else R.drawable.ic_watch),
                 null,
-                Modifier.size(d * ACTION_GLYPH),
+                Modifier.size(d * (ACTION_VISIBLE / if (headphones != null) HEADPHONES_FILL else WATCH_FILL)),
                 tint = Color.White,
             )
         }
@@ -220,12 +231,12 @@ private fun NowPlayingLayout(np: WatchPlayback.NowPlaying, accent: Color, onQueu
             Icon(
                 painterResource(if (np.liked) R.drawable.ic_liked else R.drawable.ic_like),
                 null,
-                Modifier.size(d * ACTION_GLYPH),
+                Modifier.size(d * (ACTION_VISIBLE / LIKE_FILL)),
                 tint = if (np.liked) accent else Color.White,
             )
         }
         RoundButton(area, X_CENTRE to Y_QUEUE, d * QUEUE_TOUCH, stringResource(R.string.queue), onQueue) {
-            Icon(painterResource(R.drawable.ic_queue), null, Modifier.size(d * QUEUE_GLYPH), tint = Color.White)
+            Icon(painterResource(R.drawable.ic_queue), null, Modifier.size(d * (QUEUE_VISIBLE / QUEUE_FILL)), tint = Color.White)
         }
     }
 }
@@ -241,10 +252,11 @@ private fun RoundButton(
     background: Color = Color.Transparent,
     content: @Composable () -> Unit,
 ) {
+    val box = size.coerceAtLeast(MIN_TOUCH)
     Box(
         Modifier
-            .offset(x = area.width * spot.first - size / 2, y = area.height * spot.second - size / 2)
-            .size(size)
+            .offset(x = area.width * spot.first - box / 2, y = area.height * spot.second - box / 2)
+            .size(box)
             .clip(CircleShape)
             .background(background)
             .clickable(onClickLabel = label, role = Role.Button, onClick = onClick)

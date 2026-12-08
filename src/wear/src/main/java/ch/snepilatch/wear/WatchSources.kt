@@ -11,6 +11,7 @@ import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
+import ch.snepilatch.app.logic.download.ArgonFetchSource
 import ch.snepilatch.app.logic.playback.DeezerDecryptProxy
 import ch.snepilatch.app.logic.playback.YouTubeMusicSource
 import ch.snepilatch.app.logic.shared.LokiLogger
@@ -48,9 +49,7 @@ object WatchSources {
     suspend fun resolve(context: Context, track: PlayerTrack, source: String): StreamInfo? {
         val region = region(context)
         val result = when (source) {
-            YTM -> YouTubeMusicSource.resolve(track.name, track.artistName.orEmpty(), region, track.durationMs)
-                ?.let { StreamResult.Success(StreamInfo(it.url, YTM_PROVIDER, it.mimeType, it.headers)) }
-                ?: StreamResult.Failure("no YouTube Music match")
+            YTM -> youTubeMusic(track, region)
             LOSSLESS -> cdn.resolveTrack(track.name, artists(track), track.durationMs, region = region, preferredSource = source)
             else -> StreamResult.Failure("unknown source $source")
         }
@@ -61,6 +60,21 @@ object WatchSources {
         val info = (result as StreamResult.Success).info
         LokiLogger.i(TAG, "${track.uri} -> ${info.provider} (${info.mimeType ?: "unknown mime"})")
         return info
+    }
+
+    /**
+     * ArgonFetch first, as the phone's AudioSourceResolver does: googlevideo refuses the urls the
+     * InnerTube player hands out (#1289). The direct InnerTube route stays as the fallback.
+     */
+    private suspend fun youTubeMusic(track: PlayerTrack, region: String): StreamResult {
+        ArgonFetchSource.audio(track.uri)?.let { audio ->
+            LokiLogger.i(TAG, "${track.uri} -> $YTM_PROVIDER via ArgonFetch (${audio.mimeType ?: "unknown mime"})")
+            return StreamResult.Success(StreamInfo(audio.url, YTM_PROVIDER, audio.mimeType))
+        }
+        LokiLogger.i(TAG, "${track.uri}: ArgonFetch has nothing, trying InnerTube")
+        return YouTubeMusicSource.resolve(track.name, track.artistName.orEmpty(), region, track.durationMs)
+            ?.let { StreamResult.Success(StreamInfo(it.url, YTM_PROVIDER, it.mimeType, it.headers)) }
+            ?: StreamResult.Failure("no YouTube Music match")
     }
 
     /** A plain ExoPlayer source for [info]: its headers on every request, a Deezer stream decrypted. */

@@ -116,10 +116,11 @@ object YouTubeMusicSource {
         artist: String,
         region: String?,
         durationMs: Long,
+        preferMime: String? = null,
     ): Stream? = withContext(Dispatchers.IO) {
         val videoId = findVideoId(title, artist, region, durationMs) ?: return@withContext null
         val visitor = visitorData ?: return@withContext null
-        streamFor(videoId, region, visitor)
+        streamFor(videoId, region, visitor, preferMime)
     }
 
     /**
@@ -198,13 +199,13 @@ object YouTubeMusicSource {
             """"videoId":"$videoId","contentCheckOk":true,"racyCheckOk":true}"""
     }
 
-    private fun streamFor(videoId: String, region: String?, visitor: String): Stream? {
+    private fun streamFor(videoId: String, region: String?, visitor: String, preferMime: String?): Stream? {
         val raw = post(PLAYER_URL, playerBody(videoId, region, visitor), VR_UA, visitor, ANDROID_VR_ID)
         if (raw == null) {
             LokiLogger.w(TAG, "player request failed for $videoId")
             return null
         }
-        return runCatching { pickAudio(raw) }.getOrNull()
+        return runCatching { pickAudio(raw, preferMime) }.getOrNull()
     }
 
     /**
@@ -419,8 +420,12 @@ object YouTubeMusicSource {
         .replace(Regex("\\s+"), " ")
         .trim()
 
-    /** Highest-bitrate audio-only format. Formats with `signatureCipher` instead of `url` are skipped. */
-    internal fun pickAudio(rawJson: String): Stream? {
+    /**
+     * Highest-bitrate audio-only format, of [preferMime] when there is one of it (the watch asks for
+     * audio/mp4: AAC decodes in hardware there, Opus in software). Formats with `signatureCipher`
+     * instead of `url` are skipped.
+     */
+    internal fun pickAudio(rawJson: String, preferMime: String? = null): Stream? {
         val root = json.parseToJsonElement(rawJson).jsonObject
         val status = root["playabilityStatus"]?.jsonObject?.get("status")?.jsonPrimitive?.content
         if (status != "OK") {
@@ -431,6 +436,10 @@ object YouTubeMusicSource {
             ?.map { it.jsonObject }
             ?.filter {
                 it["mimeType"]?.jsonPrimitive?.content.orEmpty().startsWith("audio") && it["url"] != null
+            }
+            ?.let { audio ->
+                preferMime?.let { mime -> audio.filter { it["mimeType"]?.jsonPrimitive?.content.orEmpty().startsWith(mime) } }
+                    ?.ifEmpty { null } ?: audio
             }
             ?.maxByOrNull { it["bitrate"]?.jsonPrimitive?.content?.toLongOrNull() ?: 0L }
             ?: return null

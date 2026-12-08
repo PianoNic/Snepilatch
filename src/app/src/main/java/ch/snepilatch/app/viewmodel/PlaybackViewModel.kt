@@ -480,6 +480,9 @@ class PlaybackViewModel(
     /** The last cluster named this phone the active device; see [setPlaying]. Internal for the test rig. */
     @Volatile internal var thisDeviceActive = false
 
+    /** Spfy holds a state that no device plays (after a long pause): an edit claims it first (#1278). */
+    internal val nobodyActive get() = lastDeviceIndicatorKey != null && !thisDeviceActive && !foreignDeviceActive
+
     private val playlistNameCache = mutableMapOf<String, String>()
     private val contextNameCache = mutableMapOf<String, String>()
 

@@ -89,7 +89,25 @@ internal suspend fun PlaybackViewModel.drainQueueRemovals(pc: PlayerConnect) {
  * a single add included.
  */
 internal suspend fun <T> PlaybackViewModel.queueWrite(write: suspend () -> T): T =
-    queueEditMutex.withLock { withContext(queueIoDispatcher) { write() } }
+    queueEditMutex.withLock {
+        withContext(queueIoDispatcher) {
+            claimOrphanedState()
+            write()
+        }
+    }
+
+/**
+ * A state no device plays is claimed before it is edited (#1278), as the web player's
+ * `_claimStateAndRun` does from a state it shows but does not own. Edited unclaimed, the write made
+ * Spfy hand the state to this phone, and the hand-back published the queue read before the write
+ * over it, so the edit was lost.
+ */
+private suspend fun PlaybackViewModel.claimOrphanedState() {
+    if (!nobodyActive) return
+    val pc = SessionHolder.player ?: return
+    LokiLogger.i("QueueEdits", "No device holds the state: claiming it before the edit")
+    if (!pc.transferPlaybackHere(restorePaused = true)) LokiLogger.w("QueueEdits", "Claim not confirmed, editing anyway")
+}
 
 /** Hide the visible next row so two quick presses walk successive entries before the echo. */
 internal fun PlaybackViewModel.popQueueEntryForSkip(): TrackInfo? {

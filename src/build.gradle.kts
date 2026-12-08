@@ -15,7 +15,13 @@ detekt {
     buildUponDefaultConfig = true
     autoCorrect = false
     source.setFrom(
-        files("app/src/main/java", "app/src/test/java", "playback-core/src/main/java", "wear/src/main/java")
+        files(
+            "app/src/main/java",
+            "app/src/test/java",
+            "playback-core/src/main/java",
+            "playback-core/src/test/java",
+            "wear/src/main/java",
+        )
     )
 }
 

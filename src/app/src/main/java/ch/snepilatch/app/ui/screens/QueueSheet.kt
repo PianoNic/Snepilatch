@@ -38,6 +38,7 @@ import ch.snepilatch.app.logic.relay.RelayJam
 import ch.snepilatch.app.logic.shared.formatTime
 import ch.snepilatch.app.logic.shared.LokiLogger
 import ch.snepilatch.app.logic.shared.ThemeController
+import ch.snepilatch.app.viewmodel.clearQueue
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
 import kotlin.math.roundToInt
 import ch.snepilatch.app.ui.shared.SheetDragHandle
@@ -220,6 +221,10 @@ private fun QueueList(
         vm.skipToQueueIndex(index)
     }
 
+    // Asked first, as the web player does: it cannot be undone (#1279).
+    var confirmClear by remember { mutableStateOf(false) }
+    ClearQueueDialog(confirmClear, queuedCount, onConfirm = { vm.clearQueue() }, onDismiss = { confirmClear = false })
+
     // Keyed rows plus animateItem: a row that leaves fades out and the rest slide into place, so a
     // tap or a removal reads as the list moving up rather than being redrawn.
     LazyColumn(modifier, contentPadding = PaddingValues(bottom = 16.dp)) {
@@ -233,6 +238,7 @@ private fun QueueList(
                     stringResource(R.string.queue_next_in_queue),
                     Modifier.animateItem(),
                     formatTime(queueTime),
+                    onClear = { confirmClear = true },
                 )
             }
             itemsIndexed(shown.take(queuedCount), key = { _, entry -> entry.first }) { i, entry ->
@@ -329,7 +335,7 @@ private fun SwipeableQueueRow(
 
 /** Opaque and above the now playing row, so a tapped row travelling up passes behind it. */
 @Composable
-private fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: String? = null) {
+private fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: String? = null, onClear: (() -> Unit)? = null) {
     Row(
         modifier
             .zIndex(1f)
@@ -353,6 +359,15 @@ private fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(start = 16.dp),
+            )
+        }
+        onClear?.let {
+            Text(
+                stringResource(R.string.queue_clear),
+                color = SnepilatchWhite,
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(start = 16.dp).clickable(onClick = it),
             )
         }
     }
@@ -429,4 +444,33 @@ private fun NowPlayingRow(track: ch.snepilatch.app.data.TrackInfo, modifier: Mod
         }
         DownloadStatus(track, ThemeController.themeColors.collectAsState().value.primary)
     }
+}
+
+/** The web player's clear-queue confirmation, with its texts. */
+@Composable
+private fun ClearQueueDialog(visible: Boolean, count: Int, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    if (!visible) return
+    ch.snepilatch.app.ui.shared.TightAlertDialog(
+        onDismissRequest = onDismiss,
+        title = {
+            Text(androidx.compose.ui.res.pluralStringResource(R.plurals.queue_clear_title, count), color = SnepilatchWhite)
+        },
+        text = { Text(stringResource(R.string.queue_clear_message), color = SnepilatchLightGray) },
+        containerColor = ch.snepilatch.app.ui.theme.SnepilatchGray,
+        confirmButton = {
+            androidx.compose.material3.TextButton(
+                onClick = {
+                    onConfirm()
+                    onDismiss()
+                },
+            ) {
+                Text(stringResource(R.string.queue_clear_yes), color = androidx.compose.ui.graphics.Color.Red)
+            }
+        },
+        dismissButton = {
+            androidx.compose.material3.TextButton(onClick = onDismiss) {
+                Text(stringResource(R.string.cancel), color = SnepilatchLightGray)
+            }
+        },
+    )
 }

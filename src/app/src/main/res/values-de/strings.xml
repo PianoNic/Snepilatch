@@ -263,6 +263,14 @@
     <!-- Queue Screen -->
     <string name="queue_next_up">Als Nächstes</string>
     <string name="queue_next_in_queue">Als Nächstes in der Warteschlange</string>
+    <string name="queue_clear">Warteschlange leeren</string>
+    <string name="queue_clear_message">Das kann nicht rückgängig gemacht werden</string>
+    <string name="queue_clear_yes">Ja</string>
+    <plurals name="queue_clear_title">
+        <item quantity="one">Diesen Titel aus der Warteschlange entfernen?</item>
+        <item quantity="other">Diese Titel aus der Warteschlange entfernen?</item>
+    </plurals>
+    <string name="queue_clear_failed">Warteschlange konnte nicht geleert werden</string>
     <string name="queue_remove">Aus der Warteschlange entfernen</string>
     <string name="queue_reorder">Verschieben</string>
     <string name="queue_empty">Warteschlange ist leer</string>

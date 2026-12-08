@@ -272,6 +272,14 @@
     <!-- Queue Screen -->
     <string name="queue_next_up">Als Nächschts</string>
     <string name="queue_next_in_queue">Als Nächschts i de Warteschlange</string>
+    <string name="queue_clear">Wartelischte lääre</string>
+    <string name="queue_clear_message">Das cha nöd rückgängig gmacht werde</string>
+    <string name="queue_clear_yes">Ja</string>
+    <plurals name="queue_clear_title">
+        <item quantity="one">De Titel us de Wartelischte neh?</item>
+        <item quantity="other">Die Titel us de Wartelischte neh?</item>
+    </plurals>
+    <string name="queue_clear_failed">Wartelischte het nöd chönne gläärt werde</string>
     <string name="queue_remove">Us de Warteschlange neh</string>
     <string name="queue_reorder">Verschiebe</string>
     <string name="queue_empty">D Wartelischte isch leer</string>

@@ -11,13 +11,24 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
 import androidx.media3.session.MediaSessionService
+import ch.snepilatch.app.logic.shared.LokiLogger
+
+private const val TAG = "WearService"
 
 /**
  * Hosts the watch's ExoPlayer and its media session, so playback runs in the foreground and the
  * watch's media controls and headphone buttons reach it. Audio focus is Media3's, as on the phone.
+ *
+ * The session is added to the service explicitly: Media3 only runs the notification and the
+ * foreground state for sessions it was given, and no controller connects to ours to add it.
+ * Without that the service never went foreground, and Wear OS paused playback once the app left
+ * the screen. Media3 keeps it foreground while playing and buffering and across the gapless step,
+ * and leaves it only after a pause has lasted its foreground timeout.
  */
 class WatchPlaybackService : MediaSessionService() {
     private var session: MediaSession? = null
+    private var notifications: OngoingNotificationProvider? = null
+    private var foreground = false
 
     @OptIn(UnstableApi::class)
     override fun onCreate() {
@@ -37,14 +48,36 @@ class WatchPlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, ConnectPlayer(exo)).setSessionActivity(open).build()
-        setMediaNotificationProvider(OngoingNotificationProvider(this))
+        val provider = OngoingNotificationProvider(this)
+        notifications = provider
+        setMediaNotificationProvider(provider)
+        setListener(object : Listener {
+            override fun onForegroundServiceStartNotAllowedException() {
+                LokiLogger.e(TAG, "Foreground start not allowed: the app was in the background")
+            }
+        })
+        val built = MediaSession.Builder(this, ConnectPlayer(exo)).setSessionActivity(open).build()
+        session = built
+        addSession(built)
         WatchStream.attach(exo)
+        LokiLogger.i(TAG, "Player service up, session added")
+    }
+
+    override fun onUpdateNotification(session: MediaSession, startInForegroundRequired: Boolean) {
+        super.onUpdateNotification(session, startInForegroundRequired)
+        if (startInForegroundRequired == foreground) return
+        foreground = startInForegroundRequired
+        if (foreground) {
+            LokiLogger.i(TAG, "foreground with notification ${notifications?.lastNotificationId}")
+        } else {
+            LokiLogger.i(TAG, "left foreground (paused or stopped)")
+        }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = session
 
     override fun onDestroy() {
+        LokiLogger.i(TAG, "left foreground (service destroyed)")
         WatchStream.detach()
         session?.run {
             player.release()

@@ -83,6 +83,8 @@ object WatchStream {
     /** [ref] from the first of [sources] that has it, at [positionMs], playing when [play]. */
     fun load(ref: TrackRef, positionMs: Long, play: Boolean, sources: List<String>) {
         LokiLogger.i(TAG, "Loading ${ref.uri} at ${positionMs}ms (play=$play, sources=$sources)")
+        // Up before the lookup, so its session is there to take the foreground the moment audio starts.
+        main.launch { if (exo == null) startService() }
         loadJob?.cancel()
         aheadJob?.cancel()
         loadJob = io.launch {

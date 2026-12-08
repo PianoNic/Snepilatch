@@ -10,6 +10,7 @@ import androidx.media3.session.DefaultMediaNotificationProvider
 import androidx.media3.session.MediaNotification
 import androidx.media3.session.MediaSession
 import androidx.wear.ongoing.OngoingActivity
+import androidx.wear.ongoing.Status
 import com.google.common.collect.ImmutableList
 
 /**
@@ -20,6 +21,10 @@ import com.google.common.collect.ImmutableList
 @OptIn(UnstableApi::class)
 class OngoingNotificationProvider(private val context: Context) : MediaNotification.Provider {
     private val base = DefaultMediaNotificationProvider(context)
+
+    /** The id of the last notification made, for the service's foreground log line. */
+    @Volatile var lastNotificationId: Int? = null
+        private set
 
     override fun createNotification(
         mediaSession: MediaSession,
@@ -39,12 +44,19 @@ class OngoingNotificationProvider(private val context: Context) : MediaNotificat
     override fun getNotificationChannelInfo(): MediaNotification.Provider.NotificationChannelInfo =
         base.notificationChannelInfo
 
+    /** Applied to the builder before the notification is built and posted, as Wear OS requires. */
     private fun ongoing(session: MediaSession, media: MediaNotification): MediaNotification {
-        val builder = NotificationCompat.Builder(context, media.notification)
+        val builder = NotificationCompat.Builder(context, media.notification).setOngoing(true)
+        val metadata = session.player.mediaMetadata
+        val status = listOfNotNull(metadata.title, metadata.artist)
+            .joinToString(" - ")
+            .ifBlank { context.getString(R.string.app_name) }
         val ongoing = OngoingActivity.Builder(context, media.notificationId, builder)
             .setStaticIcon(R.drawable.ic_play_arrow_rounded)
+            .setStatus(Status.Builder().addTemplate(status).build())
         session.sessionActivity?.let { ongoing.setTouchIntent(it) }
         ongoing.build().apply(context)
+        lastNotificationId = media.notificationId
         return MediaNotification(media.notificationId, builder.build())
     }
 }

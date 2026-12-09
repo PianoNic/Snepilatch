@@ -2,7 +2,6 @@ package ch.snepilatch.app.ui.shared
 
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -268,12 +267,13 @@ private class CoverStrip(
     }
 }
 
-// The strip's motion, eased like the cover carousel in the ad break (#1303): a song change slides over
-// 420ms and slows into place, rather than the 160 to 220ms linear-feeling jump it was.
+// A song change the strip did not see coming slides over 420ms and slows into place, rather than the
+// 160 to 220ms jump it was. A swipe keeps its quick feel: the finger already moved the cover, so the
+// release finishes in 160ms and snaps back on the stiff spring it always had.
 private val SLIDE = tween<Float>(420, easing = FastOutSlowInEasing)
 private val SETTLE = tween<Float>(320, easing = FastOutSlowInEasing)
-private val FLING = tween<Float>(320, easing = LinearOutSlowInEasing)
-private val SPRING_BACK = spring<Float>(dampingRatio = 0.9f, stiffness = 380f)
+private val FLING = tween<Float>(160)
+private val SPRING_BACK = spring<Float>(stiffness = 600f)
 
 private fun Modifier.coverDrag(strip: CoverStrip, gap: Float): Modifier = pointerInput(gap) {
     val tracker = VelocityTracker()

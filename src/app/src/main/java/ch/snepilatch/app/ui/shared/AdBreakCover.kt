@@ -193,19 +193,23 @@ fun AdWave(color: Color, modifier: Modifier = Modifier) {
         animationSpec = infiniteRepeatable(tween(1100, easing = LinearEasing), RepeatMode.Restart),
         label = "adWavePhase",
     )
-    Canvas(modifier.fillMaxWidth().height(22.dp)) {
+    Canvas(modifier.fillMaxWidth().height(36.dp)) {
         val wave = 50.dp.toPx()
         val amp = 4.5.dp.toPx()
         val mid = size.height / 2
+        // As thick as the bar's grey track (16dp) and over the same stretch: the track sits 6dp inside
+        // the slider on each side, and a round cap reaches half the stroke past the path's end.
+        val thick = 16.dp.toPx()
+        val start = 6.dp.toPx() + thick / 2
+        val end = size.width - start
         val path = Path()
-        var x = 0f
-        path.moveTo(0f, mid + amp * sin(phase))
-        while (x <= size.width) {
+        var x = start
+        path.moveTo(x, mid + amp * sin(phase + x / wave * 2 * PI.toFloat()))
+        while (x < end) {
+            x = minOf(x + 2f, end)
             path.lineTo(x, mid + amp * sin(phase + x / wave * 2 * PI.toFloat()))
-            x += 2f
         }
-        // As thick as the bar's handle (6dp), with a soft glow around it.
-        drawPath(path, color.copy(alpha = 0.22f), style = Stroke(width = 13.dp.toPx(), cap = StrokeCap.Round))
-        drawPath(path, color, style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(path, color.copy(alpha = 0.18f), style = Stroke(width = thick + 8.dp.toPx(), cap = StrokeCap.Round))
+        drawPath(path, color, style = Stroke(width = thick, cap = StrokeCap.Round))
     }
 }

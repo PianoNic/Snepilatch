@@ -36,6 +36,8 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -108,6 +110,17 @@ fun AdBreakCover(
     Box(modifier) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (showing) 0f else 1f }) { strip() }
         if (showing) {
+            // The strip under the break is hidden but would still take a swipe, changing tracks under
+            // covers it no longer shows. Nothing on the cover reacts until the break is over.
+            Box(
+                Modifier
+                    .fillMaxSize()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) awaitPointerEvent(PointerEventPass.Initial).changes.forEach { it.consume() }
+                        }
+                    },
+            )
             // Read in the draw layer only, so the animation redraws each frame without recomposing.
             BreakCover(leftUrl, shape) {
                 val p = enter.value

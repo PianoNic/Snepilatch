@@ -11,6 +11,7 @@ import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -95,6 +96,28 @@ import ch.snepilatch.app.ui.shared.jamAllowsControls
  * — and the eager Slider `value`/formatTime reads it feeds — inside this leaf confines the per-frame
  * invalidation here instead of recomposing the whole orientation Column each frame.
  */
+/**
+ * 0 is the plain bar, 1 the coloured, waving one (#1303). Into a break the bar first slides home, then
+ * hands over to the straight grey wave, which colours and starts to move; out of it the same steps run
+ * backwards and the handle returns.
+ */
+@Composable
+private fun rememberAdShift(isAd: Boolean, shownFraction: Animatable<Float, *>): Animatable<Float, *> {
+    val adShift = remember { Animatable(if (isAd) 1f else 0f) }
+    LaunchedEffect(isAd) {
+        if (isAd) {
+            snapshotFlow { shownFraction.isRunning }.first { !it }
+            adShift.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+        } else {
+            adShift.animateTo(0f, tween(700, easing = FastOutSlowInEasing))
+        }
+    }
+    return adShift
+}
+
+/** The bar's grey track, which the ad wave starts and ends as. */
+private val SLIDER_TRACK = SnepilatchWhite.copy(alpha = 0.15f)
+
 /** How far back (of the track) the position must jump before the bar slides rather than snaps. */
 private const val RESET_JUMP = 0.02f
 
@@ -149,11 +172,13 @@ private fun PlaybackProgress(
     } else {
         // An ad break draws a flowing wave over the bar rather than each silent ad clip's own 1-second
         // fill (#1303). The bar stays laid out, hidden and untouchable, so nothing below it moves.
+        val adShift = rememberAdShift(isAd, shownFraction)
+        val waving by remember { derivedStateOf { adShift.value > 0f } }
         Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
             Slider(
                 value = sliderValue,
                 // Nothing to drag while the bar slides home: a seek then would land on the old position.
-                onValueChange = { if (!isAd && !shownFraction.isRunning) { seekDragging = true; seekDragValue = it } },
+                onValueChange = { if (!isAd && !waving && !shownFraction.isRunning) { seekDragging = true; seekDragValue = it } },
                 onValueChangeFinished = {
                     if (seekDragging) vm.seekTo((seekDragValue * durationMs).toLong())
                     seekDragging = false
@@ -168,11 +193,11 @@ private fun PlaybackProgress(
                 colors = SliderDefaults.colors(
                     thumbColor = animatedPrimary,
                     activeTrackColor = animatedPrimary,
-                    inactiveTrackColor = SnepilatchWhite.copy(alpha = 0.15f)
+                    inactiveTrackColor = SLIDER_TRACK
                 ),
-                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = if (isAd) 0f else 1f }
+                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = if (waving) 0f else 1f }
             )
-            if (isAd) AdWave(animatedPrimary)
+            if (waving) AdWave(animatedPrimary, SLIDER_TRACK, { adShift.value })
         }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {

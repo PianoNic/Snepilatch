@@ -41,6 +41,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.util.lerp
 import ch.snepilatch.app.R
 import ch.snepilatch.app.data.AdBreak
@@ -184,9 +185,14 @@ private fun AdStep(current: Boolean, adBreak: AdBreak, accent: Color) {
     }
 }
 
-/** The progress bar during an ad break: a glowing wave that flows instead of filling (#1303). */
+/**
+ * The progress bar during an ad break (#1303). At [progress] 0 it is the bar's own grey track, straight,
+ * in its exact place; up to 0.5 it takes on [color], and from there it starts to wave, so the bar seems
+ * to lose only its handle and come alive. Read in the draw phase, so the change redraws without
+ * recomposing.
+ */
 @Composable
-fun AdWave(color: Color, modifier: Modifier = Modifier) {
+fun AdWave(color: Color, track: Color, progress: () -> Float, modifier: Modifier = Modifier) {
     val phase by rememberInfiniteTransition(label = "adWave").animateFloat(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
@@ -194,8 +200,11 @@ fun AdWave(color: Color, modifier: Modifier = Modifier) {
         label = "adWavePhase",
     )
     Canvas(modifier.fillMaxWidth().height(36.dp)) {
+        val t = progress()
+        val tint = (t / 0.5f).coerceIn(0f, 1f)
+        val wiggle = ((t - 0.5f) / 0.5f).coerceIn(0f, 1f)
         val wave = 50.dp.toPx()
-        val amp = 4.5.dp.toPx()
+        val amp = 4.5.dp.toPx() * wiggle
         val mid = size.height / 2
         // As thick as the bar's grey track (16dp) and over the same stretch: the track sits 6dp inside
         // the slider on each side, and a round cap reaches half the stroke past the path's end.
@@ -209,7 +218,9 @@ fun AdWave(color: Color, modifier: Modifier = Modifier) {
             x = minOf(x + 2f, end)
             path.lineTo(x, mid + amp * sin(phase + x / wave * 2 * PI.toFloat()))
         }
-        drawPath(path, color.copy(alpha = 0.18f), style = Stroke(width = thick + 8.dp.toPx(), cap = StrokeCap.Round))
-        drawPath(path, color, style = Stroke(width = thick, cap = StrokeCap.Round))
+        if (wiggle > 0f) {
+            drawPath(path, color.copy(alpha = 0.18f * wiggle), style = Stroke(width = thick + 8.dp.toPx(), cap = StrokeCap.Round))
+        }
+        drawPath(path, lerp(track, color, tint), style = Stroke(width = thick, cap = StrokeCap.Round))
     }
 }

@@ -127,6 +127,25 @@ internal fun queueRowKeys(queue: List<ch.snepilatch.app.data.TrackInfo>): List<S
 internal fun nextInQueueTime(queue: List<TrackInfo>, queuedCount: Int): Long =
     queue.take(queuedCount).sumOf { it.durationMs }
 
+/** The queue rows as drawn once, and how many of them were queued. */
+internal class QueueSnapshot(val rows: List<Pair<String, TrackInfo>>, val queuedCount: Int)
+
+/**
+ * Whether [queue] is [drawn] without its head while the now playing track is not that head yet: the
+ * queue moved on before the track change landed. Holding the head until then lets it fly up into now
+ * playing instead of fading out of the queue and a new now playing row fading in. A head removed here
+ * ([removedKey]) is gone for good and is not held.
+ */
+internal fun headPoppedAhead(drawn: QueueSnapshot, queue: List<Pair<String, TrackInfo>>, nowUri: String?, removedKey: String?): Boolean {
+    val head = drawn.rows.firstOrNull() ?: return false
+    return head.first != removedKey && head.second.uri != nowUri &&
+        drawn.rows.drop(1).map { it.first } == queue.map { it.first }
+}
+
+/** The row that became [nowUri]: the one tapped (key and uri), else the head the list drew last. */
+internal fun movedUpKey(tapped: Pair<String, String>?, head: Pair<String, TrackInfo>?, nowUri: String?): String? =
+    tapped?.takeIf { it.second == nowUri }?.first ?: head?.takeIf { it.second.uri == nowUri }?.first
+
 /** What the queue list draws: the now playing row's key, the rows below it, and how many of those you queued. */
 internal class QueueRows(val nowKey: String?, val rows: List<Pair<String, TrackInfo>>, val queuedCount: Int, val hidden: Int)
 
@@ -188,15 +207,19 @@ private fun QueueList(
     val allKeyed = remember(queue) { queueRowKeys(queue).zip(queue) }
     // The row that was tapped last, as key and uri: preferred over an earlier copy of the same track.
     var tapped by remember { mutableStateOf<Pair<String, String>?>(null) }
-    // The rows as the last composition drew them. When the track changes to their head (next, or the
-    // song ending), that row is the one that flies up into now playing (see queueRows).
-    val previous = remember { arrayOf<List<Pair<String, TrackInfo>>>(emptyList()) }
-    val movedUp = remember(nowPlaying?.uri) {
-        tapped?.takeIf { it.second == nowPlaying?.uri }?.first
-            ?: previous[0].firstOrNull()?.takeIf { it.second.uri == nowPlaying?.uri }?.first
-    }
-    SideEffect { previous[0] = allKeyed }
-    val view = queueRows(nowPlaying, allKeyed, allQueued, movedUp)
+    // The rows as the last composition drew them, and how many of those were queued. When the track
+    // changes to their head (next, or the song ending), that row flies up into now playing (queueRows).
+    val previous = remember { arrayOf(QueueSnapshot(emptyList(), 0)) }
+    // A row swiped away here: its leaving the head is a removal, not the queue moving on.
+    var removedKey by remember { mutableStateOf<String?>(null) }
+    // The queue can drop its head before the track change lands: the head stays drawn until it does.
+    val held = previous[0].takeIf { headPoppedAhead(it, allKeyed, nowPlaying?.uri, removedKey) }
+    val drawn = held ?: QueueSnapshot(allKeyed, allQueued)
+    val movedUp = remember(nowPlaying?.uri) { movedUpKey(tapped, previous[0].rows.firstOrNull(), nowPlaying?.uri) }
+    SideEffect { previous[0] = drawn }
+    val view = queueRows(nowPlaying, drawn.rows, drawn.queuedCount, movedUp)
+    // Rows drawn but already gone from the queue (held) or still in it but left out (view.hidden).
+    val offset = view.hidden - (drawn.rows.size - allKeyed.size)
     val keyed = view.rows
     val queuedCount = view.queuedCount
     val nowKey = view.nowKey
@@ -251,7 +274,7 @@ private fun QueueList(
                 dragKey = null
                 dragFrom = -1
                 dragDy = 0f
-                if (from >= 0 && to != from) vm.moveQueueEntry(track, to + view.hidden)
+                if (from >= 0 && to != from) vm.moveQueueEntry(track, to + offset)
             },
         )
     }
@@ -259,9 +282,14 @@ private fun QueueList(
     val upNext = shown.drop(queuedCount)
     val queueTime = nextInQueueTime(shown.map { it.second }, queuedCount)
 
+    fun remove(entry: Pair<String, TrackInfo>) {
+        removedKey = entry.first
+        vm.removeFromQueue(entry.second)
+    }
+
     fun tap(key: String, track: ch.snepilatch.app.data.TrackInfo, index: Int) {
         tapped = key to track.uri
-        vm.skipToQueueIndex(index + view.hidden)
+        if (index + offset >= 0) vm.skipToQueueIndex(index + offset)
     }
 
     // Asked first, as the web player does: it cannot be undone (#1279).
@@ -289,7 +317,7 @@ private fun QueueList(
                     entry.second,
                     dragFor(entry.first, entry.second, i),
                     onClick = { tap(entry.first, entry.second, i) },
-                    onRemove = { vm.removeFromQueue(entry.second) },
+                    onRemove = { remove(entry) },
                     onAdd = null,
                     modifier = rowAnimation(entry.first == dragKey),
                 )
@@ -304,7 +332,7 @@ private fun QueueList(
                     entry.second,
                     dragFor(entry.first, entry.second, queuedCount + i),
                     onClick = { tap(entry.first, entry.second, queuedCount + i) },
-                    onRemove = { vm.removeFromQueue(entry.second) },
+                    onRemove = { remove(entry) },
                     onAdd = ({ vm.addToQueue(entry.second.uri) }).takeIf { canAddToQueue },
                     modifier = rowAnimation(entry.first == dragKey),
                 )
@@ -410,7 +438,7 @@ private fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing
                 color = SnepilatchWhite,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 16.dp).clickable(onClick = it),
+                modifier = Modifier.padding(start = 8.dp).clickable(onClick = it),
             )
         }
     }

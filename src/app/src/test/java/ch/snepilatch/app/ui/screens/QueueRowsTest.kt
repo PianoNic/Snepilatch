@@ -38,4 +38,17 @@ class QueueRowsTest {
         assertEquals(2, view.rows.size)
         assertEquals(0, view.hidden)
     }
+
+    @Test
+    fun aQueueThatMovedOnBeforeTheTrackHoldsItsHead() {
+        val drawn = QueueSnapshot(listOf("q1" to b, "q2" to c), queuedCount = 1)
+        val queue = listOf("q2" to c)
+        // Still on "a": the head waits for the track change, so it can fly up.
+        assertEquals(true, headPoppedAhead(drawn, queue, nowUri = "a", removedKey = null))
+        // The track changed to it, or it was swiped away here: not held.
+        assertEquals(false, headPoppedAhead(drawn, queue, nowUri = "b", removedKey = null))
+        assertEquals(false, headPoppedAhead(drawn, queue, nowUri = "a", removedKey = "q1"))
+        // Any other change is not the head moving on.
+        assertEquals(false, headPoppedAhead(drawn, listOf("q3" to c), nowUri = "a", removedKey = null))
+    }
 }

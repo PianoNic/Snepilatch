@@ -261,7 +261,7 @@
     <!-- Queue Screen -->
     <string name="queue_next_up">Далее</string>
     <string name="queue_next_in_queue">Далее в очереди</string>
-    <string name="queue_clear">Очистить очередь</string>
+    <string name="queue_clear">Очистить</string>
     <string name="queue_clear_message">Это действие нельзя отменить</string>
     <string name="queue_clear_yes">Да</string>
     <plurals name="queue_clear_title">

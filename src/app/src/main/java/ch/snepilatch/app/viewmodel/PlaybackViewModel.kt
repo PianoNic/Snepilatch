@@ -70,6 +70,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChangedBy
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.SharingStarted
@@ -385,6 +386,15 @@ class PlaybackViewModel(
     val queueSheetVisible: StateFlow<Boolean> = _queueSheetVisible
     // Next track info (always available from WebSocket state for mini player swipe)
     val nextTrackPreview = MutableStateFlow<TrackInfo?>(null)
+
+    /** The ad break being skipped: how many ads so far and the current one's clip length; 0 when none (#1303). */
+    val adBreak = MutableStateFlow(AdBreak())
+
+    // The last two tracks on screen, so an ad break can name the song it interrupts even when the state
+    // has already moved the screen on to the song after the ads.
+    @Volatile private var currentShownTrack: TrackInfo? = null
+
+    @Volatile private var previousShownTrack: TrackInfo? = null
     val secondNextTrackPreview = MutableStateFlow<TrackInfo?>(null)
     val prevTrackPreview = MutableStateFlow<TrackInfo?>(null)
 
@@ -414,6 +424,12 @@ class PlaybackViewModel(
 
     init {
         viewModelScope.launch { playingContext.collect { it?.uri?.let(RecentPlays::contextPlayed) } }
+        viewModelScope.launch {
+            _playback.map { it.track }.distinctUntilChangedBy { it?.uri }.collect {
+                previousShownTrack = currentShownTrack
+                currentShownTrack = it
+            }
+        }
         viewModelScope.launch { isOffline.collect(NetworkState::setOfflineMode) }
     }
 
@@ -917,6 +933,15 @@ class PlaybackViewModel(
         adSkipStartTs = System.currentTimeMillis()
         LokiLogger.i(TAG, "[AdTiming] onAd received (clip=${durationMs}ms) — T0")
         LokiLogger.i(TAG, "Ad — skipping with local silent clip (~${durationMs}ms)")
+        val inBreak = _playback.value.isAd
+        adBreak.value = if (inBreak) {
+            adBreak.value.copy(count = adBreak.value.count + 1, clipMs = durationMs)
+        } else {
+            // The song still in the player: the screen can already show the one after the ads.
+            val shown = _playback.value.track
+            val playing = listOf(shown, previousShownTrack).firstOrNull { it != null && it.uri == currentStreamUri }
+            AdBreak(count = 1, clipMs = durationMs, before = playing ?: shown)
+        }
         _playback.value = _playback.value.copy(isAd = true, isPlaying = true, isPaused = false)
         viewModelScope.launch(Dispatchers.Main) {
             MusicPlaybackService.instance?.playSilentAd()
@@ -1437,6 +1462,7 @@ class PlaybackViewModel(
             // A real track state clears any in-progress ad-skip placeholder.
             isAd = false
         )
+        if (adBreak.value.count != 0) adBreak.value = AdBreak()
         refreshSmartShuffle(state.context_uri)
 
         // While we're idle (not streaming locally), push the cluster's

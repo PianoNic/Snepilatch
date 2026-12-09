@@ -7,7 +7,11 @@ import ch.snepilatch.app.viewmodel.openArtistFromCurrentTrack
 import ch.snepilatch.app.viewmodel.navigateToContext
 import ch.snepilatch.app.viewmodel.openAlbumFromCurrentTrack
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
+import kotlinx.coroutines.flow.first
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +65,8 @@ import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import ch.snepilatch.app.logic.playback.PlaybackCache
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.draw.clip
+import ch.snepilatch.app.ui.shared.AdBreakCover
+import ch.snepilatch.app.ui.shared.AdWave
 import ch.snepilatch.app.ui.shared.CoverNeighbours
 import ch.snepilatch.app.ui.shared.CoverTrack
 import ch.snepilatch.app.ui.shared.FlipCard
@@ -90,6 +96,31 @@ import ch.snepilatch.app.ui.shared.jamAllowsControls
  * — and the eager Slider `value`/formatTime reads it feeds — inside this leaf confines the per-frame
  * invalidation here instead of recomposing the whole orientation Column each frame.
  */
+/**
+ * 0 is the plain bar, 1 the coloured, waving one (#1303). Into a break the bar first slides home, then
+ * hands over to the straight grey wave, which colours and starts to move; out of it the same steps run
+ * backwards and the handle returns.
+ */
+@Composable
+private fun rememberAdShift(isAd: Boolean, shownFraction: Animatable<Float, *>): Animatable<Float, *> {
+    val adShift = remember { Animatable(if (isAd) 1f else 0f) }
+    LaunchedEffect(isAd) {
+        if (isAd) {
+            snapshotFlow { shownFraction.isRunning }.first { !it }
+            adShift.animateTo(1f, tween(900, easing = FastOutSlowInEasing))
+        } else {
+            adShift.animateTo(0f, tween(700, easing = FastOutSlowInEasing))
+        }
+    }
+    return adShift
+}
+
+/** The bar's grey track, which the ad wave starts and ends as. */
+private val SLIDER_TRACK = SnepilatchWhite.copy(alpha = 0.15f)
+
+/** How far back (of the track) the position must jump before the bar slides rather than snaps. */
+private const val RESET_JUMP = 0.02f
+
 @Composable
 private fun PlaybackProgress(
     vm: PlaybackViewModel,
@@ -115,12 +146,23 @@ private fun PlaybackProgress(
     var seekDragging by remember { mutableStateOf(false) }
     var seekDragValue by remember { mutableFloatStateOf(0f) }
     val smoothPos = rememberSmoothPositionMs(positionMs, durationMs, isPlaying)
-    val sliderValue = if (seekDragging) seekDragValue
-        else if (durationMs > 0) (smoothPos.value.toFloat() / durationMs) else 0f
+    val playedFraction = if (durationMs > 0) (smoothPos.value.toFloat() / durationMs) else 0f
+    // A jump back (a new song, a skip) slides the bar home quickly instead of snapping it there, as in
+    // the ad break mockups (#1303). Forward motion follows the position as before.
+    val shownFraction = remember { Animatable(playedFraction) }
+    LaunchedEffect(playedFraction) {
+        if (playedFraction < shownFraction.value - RESET_JUMP) {
+            shownFraction.animateTo(playedFraction, tween(280, easing = FastOutSlowInEasing))
+        } else if (!shownFraction.isRunning) {
+            shownFraction.snapTo(playedFraction)
+        }
+    }
+    val sliderValue = if (seekDragging) seekDragValue else shownFraction.value
     // Elapsed label at ~1Hz: the inner derived tracks whole seconds (recomputes per frame but only
     // does integer division), the outer only re-runs formatTime when the second actually changes.
     val elapsedSec by remember { derivedStateOf { smoothPos.value / 1000 } }
     val elapsedLabel by remember { derivedStateOf { formatTime(elapsedSec * 1000) } }
+    val isAd by vm.isAdFlow.collectAsState()
     if (infiniPlayOn) {
         InfiniPlayTimeline(
             viz = infiniPlayViz,
@@ -128,31 +170,47 @@ private fun PlaybackProgress(
             modifier = Modifier.fillMaxWidth()
         )
     } else {
-        Slider(
-            value = sliderValue,
-            onValueChange = { seekDragging = true; seekDragValue = it },
-            onValueChangeFinished = {
-                vm.seekTo((seekDragValue * durationMs).toLong())
-                seekDragging = false
-            },
-            thumb = {
-                Box(
-                    Modifier
-                        .size(width = 6.dp, height = 30.dp)
-                        .background(animatedPrimary, RoundedCornerShape(3.dp))
-                )
-            },
-            colors = SliderDefaults.colors(
-                thumbColor = animatedPrimary,
-                activeTrackColor = animatedPrimary,
-                inactiveTrackColor = SnepilatchWhite.copy(alpha = 0.15f)
-            ),
-            modifier = Modifier.fillMaxWidth()
-        )
+        // An ad break draws a flowing wave over the bar rather than each silent ad clip's own 1-second
+        // fill (#1303). The bar stays laid out, hidden and untouchable, so nothing below it moves.
+        val adShift = rememberAdShift(isAd, shownFraction)
+        val waving by remember { derivedStateOf { adShift.value > 0f } }
+        Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+            Slider(
+                value = sliderValue,
+                // Nothing to drag while the bar slides home: a seek then would land on the old position.
+                onValueChange = { if (!isAd && !waving && !shownFraction.isRunning) { seekDragging = true; seekDragValue = it } },
+                onValueChangeFinished = {
+                    if (seekDragging) vm.seekTo((seekDragValue * durationMs).toLong())
+                    seekDragging = false
+                },
+                thumb = {
+                    Box(
+                        Modifier
+                            .size(width = 6.dp, height = 30.dp)
+                            .background(animatedPrimary, RoundedCornerShape(3.dp))
+                    )
+                },
+                colors = SliderDefaults.colors(
+                    thumbColor = animatedPrimary,
+                    activeTrackColor = animatedPrimary,
+                    inactiveTrackColor = SLIDER_TRACK
+                ),
+                modifier = Modifier.fillMaxWidth().graphicsLayer { alpha = if (waving) 0f else 1f }
+            )
+            if (waving) AdWave(animatedPrimary, SLIDER_TRACK, { adShift.value })
+        }
     }
     Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), horizontalArrangement = Arrangement.SpaceBetween) {
-        Text(if (infiniPlayOn) "" else elapsedLabel, color = timeColor, fontSize = timeFontSize)
-        Text(if (infiniPlayOn) formatTime(infiniPlayElapsedMs) else formatTime(durationMs), color = timeColor, fontSize = timeFontSize)
+        Text(if (infiniPlayOn || isAd) "" else elapsedLabel, color = timeColor, fontSize = timeFontSize)
+        Text(
+            when {
+                isAd -> ""
+                infiniPlayOn -> formatTime(infiniPlayElapsedMs)
+                else -> formatTime(durationMs)
+            },
+            color = timeColor,
+            fontSize = timeFontSize,
+        )
     }
 }
 
@@ -343,6 +401,10 @@ fun PlayerBackground(vm: PlaybackViewModel, modifier: Modifier = Modifier) {
                 .fillMaxSize()
                 .background(Color.Black.copy(alpha = overlayAlpha))
         )
+        // An ad break greys the album colour out until the next song's takes over (#1303).
+        val isAd by vm.isAdFlow.collectAsState()
+        val adDim by animateFloatAsState(if (isAd) 0.45f else 0f, tween(600), label = "adDim")
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = adDim }.background(Color(0xFF1B1B20)))
         // Bottom-weighted scrim — canvas only. The looping video is bright and busy, so the
         // title/artist/context/progress/transport in the lower half need a gradient behind them to
         // stay legible (echo/Spfy do the same). The fluid/gradient/blur backdrops already darken
@@ -407,6 +469,7 @@ fun NowPlayingScreen(
     val isPlaying by vm.isPlayingFlow.collectAsState()
     val isPaused by vm.isPausedFlow.collectAsState()
     val isAd by vm.isAdFlow.collectAsState()
+    val adBreak by vm.adBreak.collectAsState()
     val isShuffling by vm.isShufflingFlow.collectAsState()
     val repeatMode by vm.repeatModeFlow.collectAsState()
     val skippedBack by vm.skippedBack.collectAsState()
@@ -420,8 +483,10 @@ fun NowPlayingScreen(
     // While an ad is being skipped we keep the CURRENT song frozen on screen (cover/title/progress)
     // and show a loading spinner (see spinnerActive) — so the ~2.5s ad skip reads as "loading the next
     // track", not an interruption. `track` is unchanged during an ad, so no blanking is needed.
-    val displayTitle = track?.name ?: stringResource(R.string.now_playing_not_playing)
-    val displayArtist = track?.artist ?: ""
+    // An ad break keeps the song before it on screen until the next one lands (#1303).
+    val shown = adBreak.before?.takeIf { isAd } ?: track
+    val displayTitle = shown?.name ?: stringResource(R.string.now_playing_not_playing)
+    val displayArtist = shown?.artist ?: ""
     // An episode's artist and album line are both its show: the web player prints it once.
     val isEpisode = track?.uri?.startsWith("spotify:episode:") == true
     val displayArtUrl: String? = track?.albumArt
@@ -507,14 +572,23 @@ fun NowPlayingScreen(
                                 .aspectRatio(1f),
                             back = { CoverLyrics(vm, Modifier.clip(RoundedCornerShape(16.dp)), visible = coverFlipped) },
                         ) {
-                            SlidingCoverImage(
-                                url = displayArtUrl,
+                            AdBreakCover(
+                                isAd = isAd,
+                                artUrl = displayArtUrl,
+                                nextUrl = nextPreview?.albumArt,
+                                adBreak = adBreak,
+                                accent = animatedPrimary,
                                 modifier = Modifier.fillMaxSize(),
-                                track = CoverTrack(track?.uri, forward = !skippedBack, buttonSkip = buttonSkip),
-                                shape = RoundedCornerShape(16.dp),
-                                neighbours = CoverNeighbours(previousPreview?.albumArt, nextPreview?.albumArt, secondNextPreview?.albumArt),
-                                onSwipe = { if (it > 0) vm.skipPrevious(forceTrackChange = true) else vm.skipNext() },
-                            )
+                            ) {
+                                SlidingCoverImage(
+                                    url = displayArtUrl,
+                                    modifier = Modifier.fillMaxSize(),
+                                    track = CoverTrack(track?.uri, forward = !skippedBack, buttonSkip = buttonSkip),
+                                    shape = RoundedCornerShape(16.dp),
+                                    neighbours = CoverNeighbours(previousPreview?.albumArt, nextPreview?.albumArt, secondNextPreview?.albumArt),
+                                    onSwipe = { if (it > 0) vm.skipPrevious(forceTrackChange = true) else vm.skipNext() },
+                                )
+                            }
                         }
                     }
 
@@ -738,17 +812,26 @@ fun NowPlayingScreen(
                             .aspectRatio(1f),
                         back = { CoverLyrics(vm, Modifier.clip(RoundedCornerShape(16.dp)), visible = coverFlipped) },
                     ) {
-                        SlidingCoverImage(
-                            url = displayArtUrl,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .graphicsLayer { alpha = if (hasCanvas) 0f else 1f },
-                            track = CoverTrack(track?.uri, forward = !skippedBack, buttonSkip = buttonSkip),
-                            shape = RoundedCornerShape(16.dp),
-                            neighbours = CoverNeighbours(previousPreview?.albumArt, nextPreview?.albumArt, secondNextPreview?.albumArt),
-                            onSwipe = { if (it > 0) vm.skipPrevious(forceTrackChange = true) else vm.skipNext() },
-                            clipToFrame = false,
-                        )
+                        AdBreakCover(
+                            isAd = isAd,
+                            artUrl = displayArtUrl,
+                            nextUrl = nextPreview?.albumArt,
+                            adBreak = adBreak,
+                            accent = animatedPrimary,
+                            modifier = Modifier.fillMaxSize(),
+                        ) {
+                            SlidingCoverImage(
+                                url = displayArtUrl,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer { alpha = if (hasCanvas) 0f else 1f },
+                                track = CoverTrack(track?.uri, forward = !skippedBack, buttonSkip = buttonSkip),
+                                shape = RoundedCornerShape(16.dp),
+                                neighbours = CoverNeighbours(previousPreview?.albumArt, nextPreview?.albumArt, secondNextPreview?.albumArt),
+                                onSwipe = { if (it > 0) vm.skipPrevious(forceTrackChange = true) else vm.skipNext() },
+                                clipToFrame = false,
+                            )
+                        }
                     }
 
                     Spacer(Modifier.height(32.dp))

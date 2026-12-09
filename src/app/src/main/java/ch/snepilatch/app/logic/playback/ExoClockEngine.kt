@@ -25,6 +25,10 @@ object ExoClock {
     @Volatile var durationMs = 0L
         private set
 
+    /** Counts [newMedia], so a reader can tell whether ExoPlayer has moved on since it last looked. */
+    @Volatile var generation = 0
+        private set
+
     fun now(): Long = System.nanoTime() / 1_000_000
 
     fun record(positionMs: Long, playing: Boolean, ready: Boolean, durationMs: Long = 0, at: Long = now()) {
@@ -42,6 +46,7 @@ object ExoClock {
 
     /** New media (or none) is going in: the samples so far describe the old one. */
     fun newMedia() {
+        generation++
         ready = false
         durationMs = 0
         sample = Sample(0, now(), playing = false)
@@ -81,8 +86,23 @@ class ExoClockEngine(
     // may stand past the end, and must not report a second end before the advance it started lands.
     @Volatile private var endReported = false
 
+    // The ExoClock generation that still holds the previous track, from a load until ExoPlayer takes new
+    // media (#1299). Kotify loads the next track before the app has moved off the old one, so for a
+    // moment exoHoldsTrack still answers for the old media: its end position, read against the new
+    // track's shorter length, ended the new track at once and skipped it.
+    @Volatile private var staleGeneration: Int? = null
+
+    private fun exoIsThisTrack(): Boolean {
+        val stale = staleGeneration ?: return true
+        if (ExoClock.generation == stale) return false
+        staleGeneration = null
+        return true
+    }
+
+    private fun exoClocksThisTrack(): Boolean = ExoClock.ready && exoHoldsTrack() && exoIsThisTrack()
+
     private fun exoPosition(): Long? {
-        if (!ExoClock.ready || !exoHoldsTrack()) return null
+        if (!exoClocksThisTrack()) return null
         val position = ExoClock.positionMs()
         return if (durationMs > 0) position.coerceIn(0, durationMs) else position.coerceAtLeast(0)
     }
@@ -95,6 +115,10 @@ class ExoClockEngine(
     override fun load(durationMs: Long, startPositionMs: Long, autoplay: Boolean) {
         this.durationMs = durationMs
         endReported = false
+        // ExoPlayer holding media of another length holds another track. The same length is the track
+        // ExoPlayer already loaded (a warm start), whose clock stays trusted.
+        val held = ExoClock.durationMs
+        staleGeneration = ExoClock.generation.takeIf { held > 0 && kotlin.math.abs(held - durationMs) > CLIP_MARGIN_MS }
         clock.load(durationMs, startPositionMs, autoplay)
     }
 
@@ -138,7 +162,7 @@ class ExoClockEngine(
      * player does on its media element's `ended`. False leaves the end to the caller.
      */
     fun ended(): Boolean {
-        if (!ExoClock.ready || !exoHoldsTrack() || endReported) return false
+        if (!exoClocksThisTrack() || endReported) return false
         reportEnd()
         return true
     }

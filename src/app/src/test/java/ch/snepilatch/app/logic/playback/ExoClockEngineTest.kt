@@ -68,6 +68,22 @@ class ExoClockEngineTest {
     }
 
     @Test
+    fun theNextTrack_isNotEndedByThePreviousTracksEnd() {
+        // #1299: the old track ended, Kotify loads a shorter next one before ExoPlayer takes new media.
+        ExoClock.record(200_000, playing = false, ready = true, durationMs = 200_000)
+        engine.load(durationMs = 130_000, startPositionMs = 0, autoplay = true)
+
+        engine.tick()
+        assertFalse(engine.ended())
+        assertEquals(0, ends)
+
+        // ExoPlayer takes the next track: its clock counts again.
+        ExoClock.newMedia()
+        ExoClock.record(130_000, playing = false, ready = true, durationMs = 130_000)
+        assertTrue(engine.ended())
+    }
+
+    @Test
     fun aClipEnd_endsTheTrackBeforeTheMediaDoes() {
         engine.load(durationMs = 100_000, startPositionMs = 0, autoplay = true)
         ExoClock.record(100_200, playing = false, ready = true, durationMs = 200_000)

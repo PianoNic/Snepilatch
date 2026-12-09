@@ -1,6 +1,7 @@
 package ch.snepilatch.app.ui.shared
 
 import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
@@ -87,8 +88,14 @@ fun SlidingCoverImage(
         strip.width,
     )
 
+    // Only skips pressed while this strip exists slide it. Turning the cover over to its lyrics and back
+    // builds a new strip, which otherwise replayed the last skip: the next cover slid in and back out.
+    var handledSkip by remember { mutableStateOf(track.buttonSkip) }
     LaunchedEffect(track.buttonSkip) {
-        if (track.buttonSkip.first != 0) strip.skipByButton(track.buttonSkip.second)
+        if (track.buttonSkip != handledSkip) {
+            handledSkip = track.buttonSkip
+            strip.skipByButton(track.buttonSkip.second)
+        }
     }
     LaunchedEffect(track.key) {
         if (track.key != strip.currentKey) strip.trackChanged(track, url, painters.keys)
@@ -170,10 +177,10 @@ private class CoverStrip(
         dragging = false
         swipeDirection = direction
         settleJob = scope.launch {
-            offset.animateTo(direction * stride, tween(220))
+            offset.animateTo(direction * stride, SLIDE)
             delay(1000)
             swipeDirection = 0
-            offset.animateTo(0f, tween(160))
+            offset.animateTo(0f, SETTLE)
         }
     }
 
@@ -192,7 +199,7 @@ private class CoverStrip(
         currentUrl = url?.takeIf { it in loaded } ?: incomingUrl?.takeIf { it in loaded } ?: url
         leftUrl = if (movement < 0) oldUrl else neighbours.previous
         rightUrl = if (movement > 0) oldUrl else neighbours.next
-        settleJob = scope.launch { offset.animateTo(0f, tween(if (direction != 0) 160 else 220)) }
+        settleJob = scope.launch { offset.animateTo(0f, if (direction != 0) SETTLE else SLIDE) }
     }
 
     /** A cover that finished loading after its track change replaces the neighbour shown meanwhile. */
@@ -236,16 +243,16 @@ private class CoverStrip(
             offset.snapTo(release)
             dragging = false
             if (direction == 0) {
-                offset.animateTo(0f, spring(stiffness = 600f))
+                offset.animateTo(0f, SPRING_BACK)
                 return@launch
             }
             swipeDirection = direction
             onSwipe?.invoke(direction)
-            offset.animateTo(direction * stride, tween(160))
+            offset.animateTo(direction * stride, FLING)
             delay(250)
             if (swipeDirection == direction) {
                 swipeDirection = 0
-                offset.animateTo(0f, spring(stiffness = 600f))
+                offset.animateTo(0f, SPRING_BACK)
             }
         }
     }
@@ -255,10 +262,18 @@ private class CoverStrip(
         settleJob = scope.launch {
             offset.snapTo(release)
             dragging = false
-            offset.animateTo(0f, spring(stiffness = 600f))
+            offset.animateTo(0f, SPRING_BACK)
         }
     }
 }
+
+// A song change the strip did not see coming slides over 420ms and slows into place, rather than the
+// 160 to 220ms jump it was. A swipe keeps its quick feel: the finger already moved the cover, so the
+// release finishes in 160ms and snaps back on the stiff spring it always had.
+private val SLIDE = tween<Float>(420, easing = FastOutSlowInEasing)
+private val SETTLE = tween<Float>(320, easing = FastOutSlowInEasing)
+private val FLING = tween<Float>(160)
+private val SPRING_BACK = spring<Float>(stiffness = 600f)
 
 private fun Modifier.coverDrag(strip: CoverStrip, gap: Float): Modifier = pointerInput(gap) {
     val tracker = VelocityTracker()

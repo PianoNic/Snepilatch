@@ -45,6 +45,9 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.res.vectorResource
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -1510,9 +1513,20 @@ private fun MarqueeLabel(
         fontWeight = fontWeight,
         softWrap = false,
         maxLines = 1,
+        // One fixed line height, whatever the script: a Japanese title falls back to a CJK font whose
+        // line is taller than a Latin one, and the player's weighted spacers then moved the cover, bar
+        // and buttons a few pixels on every song change between the two.
+        style = LocalTextStyle.current.copy(
+            lineHeight = fontSize * MARQUEE_LINE_HEIGHT,
+            lineHeightStyle = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.None),
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        ),
         modifier = if (onWidth == null) Modifier else Modifier.onSizeChanged { onWidth(it.width) },
     )
 }
+
+/** Line height of the player's title, artist and album lines, in font sizes: room for CJK and Latin alike. */
+private const val MARQUEE_LINE_HEIGHT = 1.4f
 
 /** How fast a title that does not fit slides, the gap before its repeat, the wait between passes. */
 private val MARQUEE_VELOCITY = 40.dp

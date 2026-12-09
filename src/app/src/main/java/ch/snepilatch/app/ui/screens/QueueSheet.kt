@@ -127,6 +127,55 @@ internal fun queueRowKeys(queue: List<ch.snepilatch.app.data.TrackInfo>): List<S
 internal fun nextInQueueTime(queue: List<TrackInfo>, queuedCount: Int): Long =
     queue.take(queuedCount).sumOf { it.durationMs }
 
+/** The queue rows as drawn once, and how many of them were queued. */
+internal class QueueSnapshot(val rows: List<Pair<String, TrackInfo>>, val queuedCount: Int)
+
+/**
+ * Whether [queue] is [drawn] without its head while the now playing track is not that head yet: the
+ * queue moved on before the track change landed. Holding the head until then lets it fly up into now
+ * playing instead of fading out of the queue and a new now playing row fading in. A head removed here
+ * ([removedKey]) is gone for good and is not held.
+ */
+internal fun headPoppedAhead(drawn: QueueSnapshot, queue: List<Pair<String, TrackInfo>>, nowUri: String?, removedKey: String?): Boolean {
+    val head = drawn.rows.firstOrNull() ?: return false
+    return head.first != removedKey && head.second.uri != nowUri &&
+        drawn.rows.drop(1).map { it.first } == queue.map { it.first }
+}
+
+/** The row that became [nowUri]: the one tapped (key and uri), else the head the list drew last. */
+internal fun movedUpKey(tapped: Pair<String, String>?, head: Pair<String, TrackInfo>?, nowUri: String?): String? =
+    tapped?.takeIf { it.second == nowUri }?.first ?: head?.takeIf { it.second.uri == nowUri }?.first
+
+/** What the queue list draws: the now playing row's key, the rows below it, and how many of those you queued. */
+internal class QueueRows(val nowKey: String?, val rows: List<Pair<String, TrackInfo>>, val queuedCount: Int, val hidden: Int)
+
+/**
+ * The now playing row takes the key of the queue row its track came from ([carried]), so the list
+ * moves that row up into the slot while the old one fades out, rather than swapping one for another.
+ * A track the queue never showed gets a key of its own.
+ *
+ * The track change can land before the queue drops the row. Then that row, and any skipped above
+ * it, are left out ([hidden] rows) so the key is not drawn twice. Indices sent back add [hidden].
+ * Only the carried key does this: a later copy of the now playing track is a row of its own.
+ */
+internal fun queueRows(now: TrackInfo?, keyed: List<Pair<String, TrackInfo>>, queuedCount: Int, carried: String?): QueueRows {
+    val key = now?.let { carried ?: "now:${it.uri}" } ?: return QueueRows(null, keyed, queuedCount, 0)
+    val index = keyed.indexOfFirst { it.first == key }
+    return when {
+        index < 0 -> QueueRows(key, keyed, queuedCount, 0)
+        key == carried -> QueueRows(key, keyed.drop(index + 1), (queuedCount - index - 1).coerceAtLeast(0), index + 1)
+        else -> QueueRows("$key#now", keyed, queuedCount, 0)
+    }
+}
+
+/** The rows a row at [index] may move among: what you queued, or what simply plays next. */
+internal fun queueSection(index: Int, queuedCount: Int, lastIndex: Int): IntRange =
+    if (index < queuedCount) 0 until queuedCount else queuedCount..lastIndex
+
+/** How far a row dragged from [from] may travel: no further than the first and last slot of its [section]. */
+internal fun dragTravel(section: IntRange, from: Int, rowHeight: Int): ClosedFloatingPointRange<Float> =
+    ((section.first - from) * rowHeight).toFloat()..((section.last - from) * rowHeight).toFloat()
+
 /** One row's drag wiring, bundled so a row takes a drag contract rather than six loose callbacks. */
 private class RowDrag(
     val dragging: Boolean,
@@ -149,29 +198,37 @@ private fun QueueList(
     vm: PlaybackViewModel,
     nowPlaying: ch.snepilatch.app.data.TrackInfo?,
     queue: List<ch.snepilatch.app.data.TrackInfo>,
-    queuedCount: Int,
+    allQueued: Int,
     canAddToQueue: Boolean,
     modifier: Modifier = Modifier,
 ) {
     // Keys ride with their entry, so the preview below can reorder freely without a row's identity
     // following its position. See queueRowKeys for why a positional key is not enough.
-    val keyed = remember(queue) { queueRowKeys(queue).zip(queue) }
-    // The row that was tapped last, as key and uri. While the now playing track is that uri, the
-    // now playing item takes the row's key, so the list moves the row up into the slot instead of
-    // fading one out and another in. Any other track gets a key of its own.
+    val allKeyed = remember(queue) { queueRowKeys(queue).zip(queue) }
+    // The row that was tapped last, as key and uri: preferred over an earlier copy of the same track.
     var tapped by remember { mutableStateOf<Pair<String, String>?>(null) }
-    val nowKey = nowPlaying?.let { track ->
-        val fromTap = tapped?.takeIf { it.second == track.uri }?.first
-        val key = fromTap ?: "now:${track.uri}"
-        if (keyed.any { it.first == key }) "$key#now" else key
-    }
+    // The rows as the last composition drew them, and how many of those were queued. When the track
+    // changes to their head (next, or the song ending), that row flies up into now playing (queueRows).
+    val previous = remember { arrayOf(QueueSnapshot(emptyList(), 0)) }
+    // A row swiped away here: its leaving the head is a removal, not the queue moving on.
+    var removedKey by remember { mutableStateOf<String?>(null) }
+    // The queue can drop its head before the track change lands: the head stays drawn until it does.
+    val held = previous[0].takeIf { headPoppedAhead(it, allKeyed, nowPlaying?.uri, removedKey) }
+    val drawn = held ?: QueueSnapshot(allKeyed, allQueued)
+    val movedUp = remember(nowPlaying?.uri) { movedUpKey(tapped, previous[0].rows.firstOrNull(), nowPlaying?.uri) }
+    SideEffect { previous[0] = drawn }
+    val view = queueRows(nowPlaying, drawn.rows, drawn.queuedCount, movedUp)
+    // Rows drawn but already gone from the queue (held) or still in it but left out (view.hidden).
+    val offset = view.hidden - (drawn.rows.size - allKeyed.size)
+    val keyed = view.rows
+    val queuedCount = view.queuedCount
+    val nowKey = view.nowKey
     var dragKey by remember { mutableStateOf<String?>(null) }
     var dragFrom by remember { mutableIntStateOf(-1) }
     var dragDy by remember { mutableFloatStateOf(0f) }
     var rowHeight by remember { mutableIntStateOf(0) }
 
-    fun sectionOf(index: Int): IntRange =
-        if (index < queuedCount) 0..(queuedCount - 1) else queuedCount..keyed.lastIndex
+    fun sectionOf(index: Int): IntRange = queueSection(index, queuedCount, keyed.lastIndex)
 
     val steps = if (rowHeight > 0) (dragDy / rowHeight).roundToInt() else 0
     val dragTo = if (dragFrom >= 0) (dragFrom + steps).coerceIn(sectionOf(dragFrom)) else -1
@@ -186,40 +243,53 @@ private fun QueueList(
     // finger instead of jumping a whole row at a time.
     val carried = if (dragFrom >= 0) dragDy - (dragTo - dragFrom) * rowHeight else 0f
 
-    fun dragFor(key: String, track: ch.snepilatch.app.data.TrackInfo, displayIndex: Int) = RowDrag(
-        dragging = key == dragKey,
-        offsetY = if (key == dragKey) carried else 0f,
-        onMeasured = { rowHeight = it },
-        onStart = {
-            dragKey = key
-            dragFrom = displayIndex
-            dragDy = 0f
-        },
-        onDrag = { dragDy += it },
-        onEnd = {
-            // Recomputed here rather than captured: pointerInput keeps the callbacks from the
-            // composition the gesture started in, where dragFrom was still -1, so a captured
-            // target is always the one from before the drag began.
-            val from = dragFrom
-            val travelled = if (rowHeight > 0) (dragDy / rowHeight).roundToInt() else 0
-            val to = if (from >= 0) (from + travelled).coerceIn(sectionOf(from)) else from
-            LokiLogger.i(
-                "QueueDrag",
-                "drop from=$from to=$to dy=$dragDy rowHeight=$rowHeight queued=$queuedCount"
-            )
-            dragKey = null
-            dragFrom = -1
-            dragDy = 0f
-            if (from >= 0 && to != from) vm.moveQueueEntry(track, to)
-        },
-    )
+    // A section of one has nowhere to move to, so its row gets no grip.
+    fun dragFor(key: String, track: ch.snepilatch.app.data.TrackInfo, displayIndex: Int): RowDrag? {
+        if (sectionOf(displayIndex).count() < 2) return null
+        return RowDrag(
+            dragging = key == dragKey,
+            offsetY = if (key == dragKey) carried else 0f,
+            onMeasured = { rowHeight = it },
+            onStart = {
+                dragKey = key
+                dragFrom = displayIndex
+                dragDy = 0f
+            },
+            // Held inside the row's own section: past its first or last slot the row stops, rather
+            // than riding over the other section's rows it can never be dropped among.
+            onDrag = { dy ->
+                dragDy = (dragDy + dy).coerceIn(dragTravel(sectionOf(dragFrom), dragFrom, rowHeight))
+            },
+            onEnd = {
+                // Recomputed here rather than captured: pointerInput keeps the callbacks from the
+                // composition the gesture started in, where dragFrom was still -1, so a captured
+                // target is always the one from before the drag began.
+                val from = dragFrom
+                val travelled = if (rowHeight > 0) (dragDy / rowHeight).roundToInt() else 0
+                val to = if (from >= 0) (from + travelled).coerceIn(sectionOf(from)) else from
+                LokiLogger.i(
+                    "QueueDrag",
+                    "drop from=$from to=$to dy=$dragDy rowHeight=$rowHeight queued=$queuedCount"
+                )
+                dragKey = null
+                dragFrom = -1
+                dragDy = 0f
+                if (from >= 0 && to != from) vm.moveQueueEntry(track, to + offset)
+            },
+        )
+    }
 
     val upNext = shown.drop(queuedCount)
     val queueTime = nextInQueueTime(shown.map { it.second }, queuedCount)
 
+    fun remove(entry: Pair<String, TrackInfo>) {
+        removedKey = entry.first
+        vm.removeFromQueue(entry.second)
+    }
+
     fun tap(key: String, track: ch.snepilatch.app.data.TrackInfo, index: Int) {
         tapped = key to track.uri
-        vm.skipToQueueIndex(index)
+        if (index + offset >= 0) vm.skipToQueueIndex(index + offset)
     }
 
     // Asked first, as the web player does: it cannot be undone (#1279).
@@ -247,7 +317,7 @@ private fun QueueList(
                     entry.second,
                     dragFor(entry.first, entry.second, i),
                     onClick = { tap(entry.first, entry.second, i) },
-                    onRemove = { vm.removeFromQueue(entry.second) },
+                    onRemove = { remove(entry) },
                     onAdd = null,
                     modifier = rowAnimation(entry.first == dragKey),
                 )
@@ -262,7 +332,7 @@ private fun QueueList(
                     entry.second,
                     dragFor(entry.first, entry.second, queuedCount + i),
                     onClick = { tap(entry.first, entry.second, queuedCount + i) },
-                    onRemove = { vm.removeFromQueue(entry.second) },
+                    onRemove = { remove(entry) },
                     onAdd = ({ vm.addToQueue(entry.second.uri) }).takeIf { canAddToQueue },
                     modifier = rowAnimation(entry.first == dragKey),
                 )
@@ -368,7 +438,7 @@ private fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing
                 color = SnepilatchWhite,
                 fontSize = 14.sp,
                 fontWeight = FontWeight.Bold,
-                modifier = Modifier.padding(start = 16.dp).clickable(onClick = it),
+                modifier = Modifier.padding(start = 8.dp).clickable(onClick = it),
             )
         }
     }

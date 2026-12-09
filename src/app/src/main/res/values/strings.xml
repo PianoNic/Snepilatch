@@ -264,7 +264,7 @@
     <!-- Queue Screen -->
     <string name="queue_next_up">Next up</string>
     <string name="queue_next_in_queue">Next in queue</string>
-    <string name="queue_clear">Clear queue</string>
+    <string name="queue_clear">Clear</string>
     <string name="queue_clear_message">This cannot be undone</string>
     <string name="queue_clear_yes">Yes</string>
     <plurals name="queue_clear_title">

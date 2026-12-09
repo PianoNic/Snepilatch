@@ -263,7 +263,7 @@
     <!-- Queue Screen -->
     <string name="queue_next_up">Als Nächstes</string>
     <string name="queue_next_in_queue">Als Nächstes in der Warteschlange</string>
-    <string name="queue_clear">Warteschlange leeren</string>
+    <string name="queue_clear">Leeren</string>
     <string name="queue_clear_message">Das kann nicht rückgängig gemacht werden</string>
     <string name="queue_clear_yes">Ja</string>
     <plurals name="queue_clear_title">

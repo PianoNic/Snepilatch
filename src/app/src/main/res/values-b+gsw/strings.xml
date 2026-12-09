@@ -272,7 +272,7 @@
     <!-- Queue Screen -->
     <string name="queue_next_up">Als Nächschts</string>
     <string name="queue_next_in_queue">Als Nächschts i de Warteschlange</string>
-    <string name="queue_clear">Wartelischte lääre</string>
+    <string name="queue_clear">Lääre</string>
     <string name="queue_clear_message">Das cha nöd rückgängig gmacht werde</string>
     <string name="queue_clear_yes">Ja</string>
     <plurals name="queue_clear_title">

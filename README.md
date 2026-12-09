@@ -1,6 +1,6 @@
 <p align="center">
   <img src="./assets/snepilatch_Logo.png" width="120" alt="Snepilatch Logo">
-</p> 
+</p>
 
 <h1 align="center">Snepilatch</h1>
 

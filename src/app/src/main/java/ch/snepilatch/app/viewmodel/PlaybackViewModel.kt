@@ -3357,11 +3357,8 @@ class PlaybackViewModel(
 
         // Don't stop the old song — let it keep playing until the new one is ready.
         // ExoPlayer's setMediaItem() in playUrl/playDrmUrl will seamlessly replace it.
-        // Pause Spfy so it doesn't advance while we resolve the stream
-        // Skip for Spfy CDN — we want Spfy to keep showing us as "playing"
-        if (AppSettings.preferredAudioSource.value != null) {
-            try { player?.pause() } catch (_: Exception) {}
-        }
+        // Spfy is not paused while a third-party stream resolves (#1301): Kotify advances from the
+        // player's clock, and a pause sent here was applied after the advance and paused the new track.
         // The outgoing track is still in state here, which is the one moment we know how far it got.
         DownloadActions.autoSaveIfListenedThrough(viewModelScope, _playback.value.track, _playback.value.positionMs)
 

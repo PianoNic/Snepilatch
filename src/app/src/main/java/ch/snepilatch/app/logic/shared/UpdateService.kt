@@ -39,7 +39,7 @@ object UpdateService {
     private const val TAG = "UpdateService"
 
     // The list endpoint (not /releases/latest, which never returns a prerelease) so the
-    // nightly channel can see prereleases too. GitHub returns it newest-first.
+    // nightly channel can see prereleases too. Not strictly newest-first: see [newest].
     private const val GITHUB_API_URL =
         "https://api.github.com/repos/PianoNic/Snepilatch/releases"
     private const val DISMISSED_KEY = "dismissed_update_version"
@@ -67,12 +67,13 @@ object UpdateService {
                 .getPackageInfo(context.packageName, 0).versionName ?: return@withContext null
 
             val releases = fetchReleases()
-            val json = (0 until releases.length())
+            val candidates = (0 until releases.length())
                 .map { releases.getJSONObject(it) }
-                .firstOrNull { release ->
+                .filter { release ->
                     !release.optBoolean("draft", false) &&
                         (channel == UpdateChannel.NIGHTLY || !release.optBoolean("prerelease", false))
-                } ?: return@withContext null
+                }
+            val json = newest(candidates) { it.optString("tag_name", "").removePrefix("v") } ?: return@withContext null
 
             val latestVersion = json.optString("tag_name", "").removePrefix("v")
 
@@ -127,6 +128,13 @@ object UpdateService {
      * higher ordinal wins. A naive positional-parts comparison would get this backwards, since a
      * longer dot-list otherwise reads as "more precise" rather than "prerelease of".
      */
+    /**
+     * The highest version of [items], not the first: GitHub orders releases cut on the same day by
+     * tag name as text, so `nightly.9` comes before `nightly.11` in its list (#1293).
+     */
+    internal fun <T> newest(items: List<T>, version: (T) -> String): T? =
+        items.reduceOrNull { best, item -> if (isNewerVersion(version(best), version(item))) item else best }
+
     private fun isNewerVersion(current: String, latest: String): Boolean {
         try {
             val c = parseVersion(current)

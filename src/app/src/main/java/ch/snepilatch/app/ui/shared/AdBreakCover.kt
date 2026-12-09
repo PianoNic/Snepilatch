@@ -110,6 +110,9 @@ fun AdBreakCover(
     Box(modifier) {
         Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (showing) 0f else 1f }) { strip() }
         if (showing) {
+            // Going back mirrors it all: the playing cover moves right and the one going back to comes
+            // in from the left, as the strip slides when you go back.
+            val side = if (adBreak.backward) -1f else 1f
             // The strip under the break is hidden but would still take a swipe, changing tracks under
             // covers it no longer shows. Nothing on the cover reacts until the break is over.
             Box(
@@ -125,7 +128,7 @@ fun AdBreakCover(
             BreakCover(leftUrl, shape) {
                 val p = enter.value
                 val q = exit.value
-                translationX = size.width * (if (q > 0f) lerp(-SHIFT, -OFF, q) else lerp(0f, -SHIFT, p))
+                translationX = side * size.width * (if (q > 0f) lerp(-SHIFT, -OFF, q) else lerp(0f, -SHIFT, p))
                 val s = if (q > 0f) lerp(SMALL, 1f, q) else lerp(1f, SMALL, p)
                 scaleX = s
                 scaleY = s
@@ -133,7 +136,7 @@ fun AdBreakCover(
             BreakCover(rightUrl, shape) {
                 val p = enter.value
                 val q = exit.value
-                translationX = size.width * (if (q > 0f) lerp(SHIFT, 0f, q) else lerp(OFF, SHIFT, p))
+                translationX = side * size.width * (if (q > 0f) lerp(SHIFT, 0f, q) else lerp(OFF, SHIFT, p))
                 val s = if (q > 0f) lerp(SMALL, 1f, q) else lerp(1f, SMALL, p)
                 scaleX = s
                 scaleY = s
@@ -230,9 +233,6 @@ fun AdWave(color: Color, track: Color, progress: () -> Float, modifier: Modifier
         while (x < end) {
             x = minOf(x + 2f, end)
             path.lineTo(x, mid + amp * sin(phase + x / wave * 2 * PI.toFloat()))
-        }
-        if (wiggle > 0f) {
-            drawPath(path, color.copy(alpha = 0.18f * wiggle), style = Stroke(width = thick + 8.dp.toPx(), cap = StrokeCap.Round))
         }
         drawPath(path, lerp(track, color, tint), style = Stroke(width = thick, cap = StrokeCap.Round))
     }

@@ -578,7 +578,7 @@ fun NowPlayingScreen(
                             AdBreakCover(
                                 isAd = isAd,
                                 artUrl = displayArtUrl,
-                                nextUrl = nextPreview?.albumArt,
+                                nextUrl = (if (adBreak.backward) previousPreview else nextPreview)?.albumArt,
                                 adBreak = adBreak,
                                 accent = animatedPrimary,
                                 modifier = Modifier.fillMaxSize(),
@@ -818,7 +818,7 @@ fun NowPlayingScreen(
                         AdBreakCover(
                             isAd = isAd,
                             artUrl = displayArtUrl,
-                            nextUrl = nextPreview?.albumArt,
+                            nextUrl = (if (adBreak.backward) previousPreview else nextPreview)?.albumArt,
                             adBreak = adBreak,
                             accent = animatedPrimary,
                             modifier = Modifier.fillMaxSize(),

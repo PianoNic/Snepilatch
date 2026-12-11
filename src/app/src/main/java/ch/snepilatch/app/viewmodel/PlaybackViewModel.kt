@@ -940,7 +940,7 @@ class PlaybackViewModel(
             // The song still in the player: the screen can already show the one after the ads.
             val shown = _playback.value.track
             val playing = listOf(shown, previousShownTrack).firstOrNull { it != null && it.uri == currentStreamUri }
-            AdBreak(count = 1, clipMs = durationMs, before = playing ?: shown)
+            AdBreak(count = 1, clipMs = durationMs, before = playing ?: shown, backward = skippedBack.value)
         }
         _playback.value = _playback.value.copy(isAd = true, isPlaying = true, isPaused = false)
         viewModelScope.launch(Dispatchers.Main) {

@@ -36,9 +36,9 @@ data class TrackInfo(
 /**
  * An ad break being skipped: [count] ads so far, the current one's silent clip [clipMs] long, and the
  * song that played [before] it, which the player keeps showing (the state can name the next song while
- * the ads still run). Count 0 outside a break.
+ * the ads still run). [backward] when going back reached it, which mirrors the covers. Count 0 outside a break.
  */
-data class AdBreak(val count: Int = 0, val clipMs: Long = 0L, val before: TrackInfo? = null)
+data class AdBreak(val count: Int = 0, val clipMs: Long = 0L, val before: TrackInfo? = null, val backward: Boolean = false)
 
 data class PlaybackUiState(
     val track: TrackInfo? = null,

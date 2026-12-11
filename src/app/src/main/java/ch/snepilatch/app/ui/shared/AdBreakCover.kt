@@ -47,7 +47,6 @@ import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.util.lerp
 import ch.snepilatch.app.R
 import ch.snepilatch.app.data.AdBreak
-import ch.snepilatch.app.ui.theme.SnepilatchGray
 import coil.compose.AsyncImage
 import kotlin.math.PI
 import kotlin.math.sin
@@ -74,8 +73,13 @@ fun AdBreakCover(
     adBreak: AdBreak,
     accent: Color,
     modifier: Modifier = Modifier,
-    strip: @Composable () -> Unit,
+    strip: @Composable (CoverPosition) -> Unit,
 ) {
+    // Where the strip stands, so the break takes over a slide already under way instead of jumping
+    // back to the middle and starting from there.
+    val stripAt = remember { CoverPosition() }
+    var startAt by remember { mutableStateOf(0f) }
+    var stride by remember { mutableStateOf(OFF) }
     // The strip's own corners, so the covers it hands over to look the same.
     val shape = RoundedCornerShape(16.dp)
     val enter = remember { Animatable(if (isAd) 1f else 0f) }
@@ -83,36 +87,49 @@ fun AdBreakCover(
     var showing by remember { mutableStateOf(isAd) }
     var leftUrl by remember { mutableStateOf(artUrl) }
     var rightUrl by remember { mutableStateOf(nextUrl) }
+    var leftLoaded by remember(leftUrl) { mutableStateOf(false) }
+    // Fixed when the break starts: the view model clears the break as the real track lands, which
+    // flipped a mirrored break forward for its last half second, swapping the covers before they grew.
+    var backward by remember { mutableStateOf(adBreak.backward) }
 
     LaunchedEffect(isAd) {
         if (isAd) {
             // The song before the break stays the left cover until it ends. The state can already name
             // the song after the ads, which is then the right cover rather than the queue's next.
-            if (!showing) leftUrl = adBreak.before?.albumArt ?: artUrl
+            if (!showing) {
+                leftUrl = adBreak.before?.albumArt ?: artUrl
+                backward = adBreak.backward
+                startAt = stripAt.fraction
+                stride = stripAt.stride.takeIf { it > 0f } ?: OFF
+            }
             rightUrl = artUrl.takeIf { it != leftUrl } ?: nextUrl
             showing = true
             exit.snapTo(0f)
             enter.animateTo(1f, tween(480, easing = FastOutSlowInEasing))
         } else if (showing) {
-            // The real track has landed: it is the cover that grows into place.
-            artUrl?.let { rightUrl = it }
+            // The incoming cover keeps the image it has shown all break: swapping in the new track's own
+            // art url, often another size of the same picture, reloaded it and flashed it grey.
+            if (rightUrl == null) rightUrl = artUrl
             exit.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
             showing = false
             enter.snapTo(0f)
             exit.snapTo(0f)
         }
     }
-    // The queue can name the next song a moment after the break begins.
+    // Only fills a right cover that has none yet: once it shows a picture it keeps it to the end, as a
+    // new url for the same track (another size of its art) reloaded it and left the slot empty.
     LaunchedEffect(artUrl, nextUrl) {
-        if (isAd) (artUrl.takeIf { it != leftUrl } ?: nextUrl)?.let { rightUrl = it }
+        if (isAd && rightUrl == null) (artUrl.takeIf { it != leftUrl } ?: nextUrl)?.let { rightUrl = it }
     }
 
     Box(modifier) {
-        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (showing) 0f else 1f }) { strip() }
+        // The strip stays up until the break's own cover of the song has loaded, so the hand-over
+        // never shows an empty grey square.
+        Box(Modifier.fillMaxSize().graphicsLayer { alpha = if (showing && leftLoaded) 0f else 1f }) { strip(stripAt) }
         if (showing) {
             // Going back mirrors it all: the playing cover moves right and the one going back to comes
             // in from the left, as the strip slides when you go back.
-            val side = if (adBreak.backward) -1f else 1f
+            val side = if (backward) -1f else 1f
             // The strip under the break is hidden but would still take a swipe, changing tracks under
             // covers it no longer shows. Nothing on the cover reacts until the break is over.
             Box(
@@ -125,10 +142,10 @@ fun AdBreakCover(
                     },
             )
             // Read in the draw layer only, so the animation redraws each frame without recomposing.
-            BreakCover(leftUrl, shape) {
+            BreakCover(leftUrl, shape, onLoaded = { leftLoaded = true }) {
                 val p = enter.value
                 val q = exit.value
-                translationX = side * size.width * (if (q > 0f) lerp(-SHIFT, -OFF, q) else lerp(0f, -SHIFT, p))
+                translationX = size.width * (if (q > 0f) lerp(-side * SHIFT, -side * OFF, q) else lerp(startAt * stride, -side * SHIFT, p))
                 val s = if (q > 0f) lerp(SMALL, 1f, q) else lerp(1f, SMALL, p)
                 scaleX = s
                 scaleY = s
@@ -136,7 +153,7 @@ fun AdBreakCover(
             BreakCover(rightUrl, shape) {
                 val p = enter.value
                 val q = exit.value
-                translationX = side * size.width * (if (q > 0f) lerp(SHIFT, 0f, q) else lerp(OFF, SHIFT, p))
+                translationX = size.width * (if (q > 0f) lerp(side * SHIFT, 0f, q) else lerp((startAt + side) * stride, side * SHIFT, p))
                 val s = if (q > 0f) lerp(SMALL, 1f, q) else lerp(1f, SMALL, p)
                 scaleX = s
                 scaleY = s
@@ -153,17 +170,34 @@ fun AdBreakCover(
     }
 }
 
+/**
+ * Where the cover strip stands mid-slide: [fraction] of a cover step (negative moving to the next
+ * track), [stride] one step in cover widths. Written from the strip's draw layer and read once when a
+ * break starts, so it holds plain fields rather than snapshot state.
+ */
+class CoverPosition {
+    @Volatile var fraction = 0f
+
+    @Volatile var stride = 0f
+}
+
 @Composable
-private fun BreakCover(url: String?, shape: Shape, layer: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit) {
+private fun BreakCover(
+    url: String?,
+    shape: Shape,
+    onLoaded: () -> Unit = {},
+    layer: androidx.compose.ui.graphics.GraphicsLayerScope.() -> Unit,
+) {
+    // No grey backing: while the picture loads the strip underneath still shows it (see leftLoaded).
     AsyncImage(
         model = url,
         contentDescription = null,
         contentScale = ContentScale.Crop,
+        onSuccess = { onLoaded() },
         modifier = Modifier
             .fillMaxSize()
             .graphicsLayer(layer)
-            .clip(shape)
-            .background(SnepilatchGray),
+            .clip(shape),
     )
 }
 

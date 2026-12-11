@@ -582,14 +582,14 @@ fun NowPlayingScreen(
                                 adBreak = adBreak,
                                 accent = animatedPrimary,
                                 modifier = Modifier.fillMaxSize(),
-                            ) {
+                            ) { stripAt ->
                                 SlidingCoverImage(
                                     url = displayArtUrl,
                                     modifier = Modifier.fillMaxSize(),
                                     track = CoverTrack(track?.uri, forward = !skippedBack, buttonSkip = buttonSkip),
-                                    shape = RoundedCornerShape(16.dp),
                                     neighbours = CoverNeighbours(previousPreview?.albumArt, nextPreview?.albumArt, secondNextPreview?.albumArt),
                                     onSwipe = { if (it > 0) vm.skipPrevious(forceTrackChange = true) else vm.skipNext() },
+                                    position = stripAt,
                                 )
                             }
                         }
@@ -822,17 +822,17 @@ fun NowPlayingScreen(
                             adBreak = adBreak,
                             accent = animatedPrimary,
                             modifier = Modifier.fillMaxSize(),
-                        ) {
+                        ) { stripAt ->
                             SlidingCoverImage(
                                 url = displayArtUrl,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer { alpha = if (hasCanvas) 0f else 1f },
                                 track = CoverTrack(track?.uri, forward = !skippedBack, buttonSkip = buttonSkip),
-                                shape = RoundedCornerShape(16.dp),
                                 neighbours = CoverNeighbours(previousPreview?.albumArt, nextPreview?.albumArt, secondNextPreview?.albumArt),
                                 onSwipe = { if (it > 0) vm.skipPrevious(forceTrackChange = true) else vm.skipNext() },
                                 clipToFrame = false,
+                                position = stripAt,
                             )
                         }
                     }

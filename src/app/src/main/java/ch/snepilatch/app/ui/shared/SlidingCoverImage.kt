@@ -20,7 +20,6 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.BitmapPainter
@@ -71,11 +70,13 @@ fun SlidingCoverImage(
     url: String?,
     track: CoverTrack,
     modifier: Modifier = Modifier,
-    shape: Shape = RoundedCornerShape(8.dp),
     neighbours: CoverNeighbours = CoverNeighbours(),
     onSwipe: ((direction: Int) -> Unit)? = null,
     clipToFrame: Boolean = true,
+    position: CoverPosition? = null,
 ) {
+    // The player's cover corners; the ad break draws its covers with the same ones.
+    val shape = RoundedCornerShape(16.dp)
     val scope = rememberCoroutineScope()
     val gap = with(LocalDensity.current) { 32.dp.toPx() }
     val strip = remember { CoverStrip(scope, gap, track.key, url, neighbours) }
@@ -120,7 +121,13 @@ fun SlidingCoverImage(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier
                     .matchParentSize()
-                    .graphicsLayer { translationX = strip.translation + (index - 1) * (size.width + gap) }
+                    .graphicsLayer {
+                        translationX = strip.translation + (index - 1) * (size.width + gap)
+                        if (index == 1 && position != null && size.width > 0f) {
+                            position.fraction = strip.translation / (size.width + gap)
+                            position.stride = (size.width + gap) / size.width
+                        }
+                    }
                     .clip(shape)
                     .background(SnepilatchGray),
             )

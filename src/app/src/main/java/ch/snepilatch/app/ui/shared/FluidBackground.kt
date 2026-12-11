@@ -6,6 +6,8 @@ import android.graphics.Shader
 import android.os.Build
 import androidx.annotation.RequiresApi
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 
 /**
  * Fluid, flowing album-art background for the full-screen player — a native AGSL port of spicy-lyrics'
@@ -78,8 +81,7 @@ private fun KawarpBackground(
     baseColor: Color,
     modifier: Modifier
 ) {
-    val warpShader = remember { RuntimeShader(WARP_AGSL) }
-    val gradeShader = remember { RuntimeShader(GRADE_AGSL) }
+    val shaders = remember { KawarpShaders(RuntimeShader(WARP_AGSL), RuntimeShader(GRADE_AGSL)) }
     var size by remember { mutableStateOf(IntSize.Zero) }
     val time = remember { mutableFloatStateOf(0f) }
 
@@ -101,14 +103,63 @@ private fun KawarpBackground(
         }
     }
 
+    // Two layers only while a cover changes (#1313). The cover on screen stays fully drawn while the
+    // next one loads unseen on top, then fades in over it and becomes the new base. Swapping the one
+    // image instead left the area empty until the new art loaded: a song change can name two art urls
+    // in a row (the queue's preview, then the full image), so the backdrop flashed the new colours,
+    // fell back to the bare accent colour, then showed them again, and blended from empty, not from
+    // the old cover. Outside a change only the base runs, so the cost is what it was.
+    val latest by rememberUpdatedState(artUrl)
+    var baseUrl by remember { mutableStateOf(artUrl) }
+    var baseShown by remember { mutableStateOf<String?>(null) }
+    var topUrl by remember { mutableStateOf<String?>(null) }
+    var topState by remember { mutableStateOf(LayerState.Loading) }
+    val topAlpha = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        var failed: String? = null
+        while (true) {
+            val next = snapshotFlow { latest }.first { it != baseUrl && it != failed }
+            topState = LayerState.Loading
+            topUrl = next
+            // A newer cover before this one loaded takes its place rather than fading in a stale one.
+            val settled = snapshotFlow { topState to latest }.first { (state, now) -> state != LayerState.Loading || now != next }
+            if (settled.first != LayerState.Loaded) {
+                if (settled.first == LayerState.Failed) failed = next
+                topUrl = null
+                continue
+            }
+            topAlpha.animateTo(1f, tween(FADE_MS, easing = FastOutSlowInEasing))
+            // The top stays until the base shows the same cover, so the hand-over never shows a gap.
+            baseUrl = next
+            snapshotFlow { baseShown }.first { it == next }
+            topUrl = null
+            topAlpha.snapTo(0f)
+        }
+    }
+
     Box(modifier.onSizeChanged { size = it }) {
         // Accent colour behind, in case a clamped warp ever samples a transparent texel.
         Box(Modifier.fillMaxSize().background(baseColor))
-        // The background just cross-fades on song change (the accent colour behind also cross-animates
-        // in PlayerBackground); the *cover* is what slides. Coil's crossfade morphs old→new smoothly.
-        WarpedLayer(artUrl, warpShader, gradeShader, size, time, Modifier)
+        WarpedLayer(baseUrl, shaders, size, time, Modifier, onState = { url, state ->
+            if (state == LayerState.Loaded) baseShown = url
+        })
+        topUrl?.let { url ->
+            WarpedLayer(url, shaders, size, time, Modifier, alpha = { topAlpha.value }, onState = { loaded, state ->
+                if (loaded == topUrl) topState = state
+            })
+        }
     }
 }
+
+/** The warp and grade shaders, shared by both layers: their uniforms are the same every frame. */
+@RequiresApi(Build.VERSION_CODES.TIRAMISU)
+private class KawarpShaders(val warp: RuntimeShader, val grade: RuntimeShader)
+
+/** Where a backdrop layer's cover is. */
+private enum class LayerState { Loading, Loaded, Failed }
+
+/** How long a new cover takes to fade in over the old one. */
+private const val FADE_MS = 900
 
 /** One warped-cover layer: a low-res album image run through the Kawarp warp→blur→grade RenderEffect
  *  chain. The warp/grade RuntimeShaders are shared across layers (identical uniforms every frame). */
@@ -116,17 +167,18 @@ private fun KawarpBackground(
 @Composable
 private fun WarpedLayer(
     artUrl: String,
-    warpShader: RuntimeShader,
-    gradeShader: RuntimeShader,
+    shaders: KawarpShaders,
     size: IntSize,
     time: androidx.compose.runtime.FloatState,
-    modifier: Modifier
+    modifier: Modifier,
+    alpha: () -> Float = { 1f },
+    onState: (url: String, state: LayerState) -> Unit = { _, _ -> },
 ) {
     val context = androidx.compose.ui.platform.LocalContext.current
     // Kawarp works at 128px; the upscale strips fine detail so warp+blur reads as flowing colour blobs.
     val lowResModel = remember(artUrl) {
-        coil.request.ImageRequest.Builder(context).data(artUrl).size(128).allowHardware(false)
-            .crossfade(700).build()
+        // No crossfade of its own: the layers fade between whole covers (see KawarpBackground).
+        coil.request.ImageRequest.Builder(context).data(artUrl).size(128).allowHardware(false).build()
     }
     // The whole chain runs in a layer a fraction of the screen, then that layer is scaled up (#858).
     // At full size the warp, the 120px blur and the grade cover ~2.5 million pixels every step; at a
@@ -139,9 +191,12 @@ private fun WarpedLayer(
         model = lowResModel,
         contentDescription = null,
         contentScale = ContentScale.Crop,
+        onSuccess = { onState(artUrl, LayerState.Loaded) },
+        onError = { onState(artUrl, LayerState.Failed) },
         modifier = modifier
             .size(with(density) { smallW.toDp() }, with(density) { smallH.toDp() })
             .graphicsLayer {
+                this.alpha = alpha()
                 val w = smallW.toFloat()
                 val h = smallH.toFloat()
                 if (w > 1f && h > 1f) {
@@ -151,20 +206,20 @@ private fun WarpedLayer(
                     scaleY = DOWNSCALE.toFloat()
                     transformOrigin = TransformOrigin(0f, 0f)
                     val t = time.floatValue
-                    warpShader.setFloatUniform("size", w, h)
-                    warpShader.setFloatUniform("u_time", t)
-                    warpShader.setFloatUniform("u_intensity", WARP_INTENSITY)
-                    gradeShader.setFloatUniform("size", w, h)
-                    gradeShader.setFloatUniform("u_time", t)
-                    gradeShader.setFloatUniform("u_saturation", SATURATION)
-                    gradeShader.setFloatUniform("u_dithering", DITHERING)
-                    gradeShader.setFloatUniform("u_scale", SCALE)
+                    shaders.warp.setFloatUniform("size", w, h)
+                    shaders.warp.setFloatUniform("u_time", t)
+                    shaders.warp.setFloatUniform("u_intensity", WARP_INTENSITY)
+                    shaders.grade.setFloatUniform("size", w, h)
+                    shaders.grade.setFloatUniform("u_time", t)
+                    shaders.grade.setFloatUniform("u_saturation", SATURATION)
+                    shaders.grade.setFloatUniform("u_dithering", DITHERING)
+                    shaders.grade.setFloatUniform("u_scale", SCALE)
 
                     // warp(source) -> blur -> grade, as a native RenderEffect chain.
-                    val warp = RenderEffect.createRuntimeShaderEffect(warpShader, "u_texture")
+                    val warp = RenderEffect.createRuntimeShaderEffect(shaders.warp, "u_texture")
                     val radius = BLUR_RADIUS / DOWNSCALE
                     val blurred = RenderEffect.createBlurEffect(radius, radius, warp, Shader.TileMode.CLAMP)
-                    val grade = RenderEffect.createRuntimeShaderEffect(gradeShader, "u_texture")
+                    val grade = RenderEffect.createRuntimeShaderEffect(shaders.grade, "u_texture")
                     renderEffect = RenderEffect.createChainEffect(grade, blurred).asComposeRenderEffect()
                 }
             }

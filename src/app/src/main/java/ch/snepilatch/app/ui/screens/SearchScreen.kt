@@ -3,6 +3,7 @@
 package ch.snepilatch.app.ui.screens
 
 import androidx.compose.material.icons.rounded.QueuePlayNext
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.viewmodel.playNext
 import ch.snepilatch.app.viewmodel.savePlaylist
 import ch.snepilatch.app.viewmodel.followArtist
@@ -12,7 +13,6 @@ import ch.snepilatch.app.ui.shared.SwipeableTrackRow
 import ch.snepilatch.app.ui.shared.DownloadStatus
 import ch.snepilatch.app.ui.shared.playableAlpha
 import ch.snepilatch.app.logic.download.Downloads
-import ch.snepilatch.app.logic.shared.ThemeController
 import androidx.compose.material.icons.rounded.OfflinePin
 import androidx.compose.material.icons.rounded.DownloadForOffline
 import android.content.Context
@@ -730,7 +730,7 @@ private fun ResultRow(
                 )
             }
         }
-        track?.let { DownloadStatus(it, ThemeController.themeColors.collectAsState().value.primary) }
+        track?.let { DownloadStatus(it, LocalThemeColors.current.primary) }
         OverflowMenu(title, subtitle, imageUrl, circular, menu)
     }
 }

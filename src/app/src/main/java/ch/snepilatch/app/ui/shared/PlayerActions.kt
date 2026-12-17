@@ -9,12 +9,12 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import ch.snepilatch.app.R
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import kotify.api.playerstatus.LocalTrackUri
 import ch.snepilatch.app.data.PlayerShortcut
 import ch.snepilatch.app.data.TrackInfo
 import ch.snepilatch.app.logic.download.Downloads
 import ch.snepilatch.app.logic.shared.JamHolder
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.logic.shared.shareSpfyUri
 import ch.snepilatch.app.viewmodel.DetailRoutes
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
@@ -85,7 +85,7 @@ fun rememberPlayerActions(vm: PlaybackViewModel, track: TrackInfo?, onOpen: (Pla
     val isDownloaded = track?.let { Downloads.isDownloaded(downloadedIndex, it.uri, it.name, it.artist) } == true
     val isDownloading = track?.uri?.let { it in inFlight } == true
     val infiniPlayOn by vm.infiniPlayEnabled.collectAsState()
-    val accent = ThemeController.themeColors.collectAsState().value.primary
+    val accent = LocalThemeColors.current.primary
     val scope = PlayerActionScope(
         vm, track, LocalContext.current, stringResource(R.string.share_track_chooser), inJam, isDownloaded,
         infiniPlayOn, onOpen,

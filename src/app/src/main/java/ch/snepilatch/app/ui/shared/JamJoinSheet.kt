@@ -50,7 +50,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.R
 import ch.snepilatch.app.logic.shared.JamHolder
-import ch.snepilatch.app.logic.shared.ThemeController
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchElevated
 import ch.snepilatch.app.ui.theme.SnepilatchGray
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
@@ -69,7 +69,7 @@ import coil.compose.AsyncImage
 fun JamJoinSheet(pending: JamHolder.PendingJam, isPremium: Boolean, myImageUrl: String?, jamVm: JamViewModel = viewModel()) {
     val joining by jamVm.joining.collectAsState()
     val error by jamVm.error.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     var choice by remember { mutableStateOf<JamViewModel.JoinChoice?>(null) }
     val host = pending.jam.host
     val hostName = host?.displayName.orEmpty()

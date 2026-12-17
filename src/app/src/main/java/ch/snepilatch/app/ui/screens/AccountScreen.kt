@@ -8,8 +8,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.viewmodel.ProfileViewModel
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -47,7 +45,6 @@ import ch.snepilatch.app.ui.theme.*
 import ch.snepilatch.app.logic.shared.UpdateInfo
 import ch.snepilatch.app.logic.shared.UpdateService
 import ch.snepilatch.app.logic.shared.AccountStore
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.logic.shared.AppSettings
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
 import ch.snepilatch.app.viewmodel.addAccount
@@ -67,8 +64,8 @@ import ch.snepilatch.app.ui.shared.SettingsSectionHeader
 @Composable
 fun AccountScreen(vm: PlaybackViewModel) {
     val account by vm.account.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
-    val animatedPrimary by animateColorAsState(theme.primary, tween(800), label = "accPrimary")
+    val theme = LocalThemeColors.current
+    val animatedPrimary = theme.primary
 
     Column(
         Modifier
@@ -679,7 +676,7 @@ fun AccountScreen(vm: PlaybackViewModel) {
 @Composable
 private fun AccountsSection(vm: PlaybackViewModel, activeUsername: String) {
     val accounts by AccountStore.accounts.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val context = LocalContext.current
 
     Spacer(Modifier.height(24.dp))

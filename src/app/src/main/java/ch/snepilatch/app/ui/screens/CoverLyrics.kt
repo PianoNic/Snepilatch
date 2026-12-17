@@ -35,8 +35,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.R
 import ch.snepilatch.app.logic.shared.AppSettings
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.ui.shared.rememberSmoothPosition
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
 import ch.snepilatch.app.viewmodel.LyricsViewModel
@@ -61,7 +61,7 @@ fun CoverLyrics(
     val isLoading by lyricsVm.isLoading.collectAsState()
     val isPlayingRaw by vm.isPlayingFlow.collectAsState()
     val isPaused by vm.isPausedFlow.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val lyricsAnimDirection by AppSettings.lyricsAnimDirection.collectAsState()
     LaunchedEffect(track?.uri) {
         track?.let { lyricsVm.fetch(it) }

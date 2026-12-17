@@ -1,8 +1,6 @@
 package ch.snepilatch.app.ui.screens
 
 import android.content.Context
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -28,7 +26,6 @@ import ch.snepilatch.app.data.PlayerShortcut
 import ch.snepilatch.app.logic.shared.AppSettings
 import ch.snepilatch.app.logic.shared.PlayerButtonSettings
 import ch.snepilatch.app.logic.shared.GestureSettings
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.ui.shared.RadioOption
 import ch.snepilatch.app.ui.shared.RadioPickerDialog
 import ch.snepilatch.app.ui.shared.SettingRow
@@ -36,6 +33,7 @@ import ch.snepilatch.app.ui.shared.SettingsSectionHeader
 import ch.snepilatch.app.ui.shared.SettingToggleRow
 import ch.snepilatch.app.ui.shared.playerShortcutIcon
 import ch.snepilatch.app.ui.shared.playerShortcutTitle
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
 
@@ -43,8 +41,8 @@ import ch.snepilatch.app.viewmodel.PlaybackViewModel
 @Composable
 fun InterfaceScreen(vm: PlaybackViewModel) {
     val context = LocalContext.current
-    val theme by ThemeController.themeColors.collectAsState()
-    val animatedPrimary by animateColorAsState(theme.primary, tween(800), label = "interfacePrimary")
+    val theme = LocalThemeColors.current
+    val animatedPrimary = theme.primary
 
     Column(
         Modifier

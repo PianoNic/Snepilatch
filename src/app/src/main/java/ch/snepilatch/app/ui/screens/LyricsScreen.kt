@@ -2,7 +2,6 @@
 
 package ch.snepilatch.app.ui.screens
 
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -32,7 +31,6 @@ import ch.snepilatch.app.R
 import ch.snepilatch.app.ui.shared.SpfyImage
 import ch.snepilatch.app.ui.shared.rememberSmoothPosition
 import ch.snepilatch.app.ui.theme.*
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.viewmodel.LyricsViewModel
 import ch.snepilatch.app.logic.shared.AppSettings
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
@@ -85,10 +83,10 @@ fun LyricsScreen(vm: PlaybackViewModel) {
     val isPaused by vm.isPausedFlow.collectAsState()
     val repeatMode by vm.repeatModeFlow.collectAsState()
     val canToggleRepeat by vm.canToggleRepeatFlow.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val lyrics by lyricsVm.lyrics.collectAsState()
     val isLoading by lyricsVm.isLoading.collectAsState()
-    val animatedPrimary by animateColorAsState(theme.primary, tween(800), label = "lyricsPrimary")
+    val animatedPrimary = theme.primary
     val lyricsAnimDirection by AppSettings.lyricsAnimDirection.collectAsState()
 
     LaunchedEffect(track?.uri) {

@@ -3,6 +3,7 @@ package ch.snepilatch.app.ui.shared
 import ch.snepilatch.app.R
 import ch.snepilatch.app.logic.download.DownloadQueue
 import ch.snepilatch.app.logic.download.Downloads
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
@@ -35,7 +36,6 @@ import ch.snepilatch.app.data.TrackInfo
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
 import ch.snepilatch.app.logic.shared.formatTime
 import androidx.lifecycle.viewmodel.compose.viewModel
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.viewmodel.DetailViewModel
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
 import androidx.compose.runtime.getValue
@@ -62,7 +62,7 @@ fun TrackRow(
     val currentUri by vm.currentTrackUri.collectAsState()
     val playing by vm.isPlayingFlow.collectAsState()
     val isPlaying = currentUri == track.uri && playing
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val accent = theme.primary
 
     SwipeableTrackRow(track, vm) {

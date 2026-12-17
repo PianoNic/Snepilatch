@@ -1,12 +1,12 @@
 package ch.snepilatch.app.ui.screens
 
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.viewmodel.showPlaylistPickerForTracks
 import ch.snepilatch.app.viewmodel.LIBRARY_TYPES
 import ch.snepilatch.app.viewmodel.saveToLibrary
 import ch.snepilatch.app.viewmodel.removeFromLibrary
 import androidx.compose.material.icons.rounded.AddCircleOutline
 import androidx.compose.material.icons.rounded.CheckCircle
-import ch.snepilatch.app.logic.shared.ThemeController
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
@@ -185,7 +185,7 @@ private fun chipGroups(chips: List<kotify.api.home.HomeChip>, facet: String, all
 
 @Composable
 private fun ChipGroupView(group: ChipGroup, onSelect: (String?) -> Unit) {
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val accent = theme.primary
     // On the filled group the raised chip is a lighter accent, as the official row shades it.
     val raisedColor = if (group.filled) lerp(accent, Color.White, RAISED_LIGHTEN) else accent

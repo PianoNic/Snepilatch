@@ -40,9 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.R
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.logic.shared.spfyId
 import ch.snepilatch.app.ui.shared.SpfyImage
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchBlack
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
@@ -208,7 +208,7 @@ private fun EmptyFeed(filter: WhatsNewContentType?) {
 /** Same look as the search filter chips: the accent when on. */
 @Composable
 private fun FeedChip(label: String, selected: Boolean, onClick: () -> Unit) {
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     Box(
         Modifier
             .clip(RoundedCornerShape(50))

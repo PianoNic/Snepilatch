@@ -61,7 +61,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.R
 import ch.snepilatch.app.data.Screen
 import ch.snepilatch.app.logic.shared.AccountStore
-import ch.snepilatch.app.logic.shared.ThemeController
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchGray
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
@@ -84,7 +84,7 @@ val LocalOpenProfileMenu = compositionLocalOf<() -> Unit> { {} }
 fun ProfileMenu(vm: PlaybackViewModel, open: Boolean, onClose: () -> Unit) {
     val whatsNewVm: WhatsNewViewModel = viewModel()
     val hasNew by whatsNewVm.hasNew.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     fun go(action: () -> Unit) {
         onClose()
         action()
@@ -184,7 +184,7 @@ private fun FriendsRow(open: Boolean, onOpen: () -> Unit) {
         if (open) friendsVm.watch()
         onDispose { if (open) friendsVm.unwatch() }
     }
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     // With nobody to show the row would be gone, and with it the way to the friend screen from here.
     if (feed.isEmpty()) {
         MenuEntry(Icons.Rounded.Groups, stringResource(R.string.friend_activity), onClick = onOpen)

@@ -59,7 +59,8 @@ jobs:
             echo "skip=true" >> "$GITHUB_OUTPUT"
             exit 0
           fi
-          LAST_TAG=$(git tag -l 'v*-nightly.*' --sort=-creatordate | head -1)
+          # Stable tags count too: right after a release there is nothing new to cut, and no draft (#1318).
+          LAST_TAG=$(git tag -l 'v*' --sort=-creatordate | head -1)
           UNCHANGED=false
           if [ -n "$LAST_TAG" ] && [ "$(git rev-list -n1 "$LAST_TAG")" = "$(git rev-parse HEAD)" ]; then
             UNCHANGED=true
@@ -132,7 +133,7 @@ jobs:
           # cut does pick up is the newest KotifyClient release, which the build fetches, so say that.
           if [ "${{ steps.tag.outputs.unchanged }}" = "true" ]; then
             LAST_TAG="${{ steps.tag.outputs.last_tag }}"
-            KOTIFY=$(gh release view --repo PianoNic/KotifyClient --json tagName --jq .tagName)
+            KOTIFY=$(gh release list --repo PianoNic/KotifyClient --exclude-drafts --exclude-pre-releases --limit 30 --json tagName --jq '.[].tagName' | sort -V | tail -1)
             gh release create "${{ steps.tag.outputs.tag }}" \
               --repo "${{ github.repository }}" \
               --title "${{ steps.tag.outputs.tag }}" \

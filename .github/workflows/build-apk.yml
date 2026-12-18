@@ -54,9 +54,12 @@ jobs:
           GH_TOKEN: ${{ secrets.KOTIFY_PAT }}
         run: |
           mkdir -p src/app/libs
-          gh release download --repo PianoNic/KotifyClient --pattern "KotifyClient-obfuscated.jar" --dir src/app/libs
+          # The highest version, not the one marked Latest: that mark stayed on an old release and
+          # shipped 3.3.0 without the newest Kotify (#1318).
+          KOTIFY=$(gh release list --repo PianoNic/KotifyClient --exclude-drafts --exclude-pre-releases --limit 30 --json tagName --jq '.[].tagName' | sort -V | tail -1)
+          gh release download "$KOTIFY" --repo PianoNic/KotifyClient --pattern "KotifyClient-obfuscated.jar" --dir src/app/libs
           mv src/app/libs/KotifyClient-obfuscated.jar src/app/libs/KotifyClient.jar
-          echo "Downloaded KotifyClient JAR ($(du -h src/app/libs/KotifyClient.jar | cut -f1))"
+          echo "Downloaded KotifyClient $KOTIFY JAR ($(du -h src/app/libs/KotifyClient.jar | cut -f1))"
 
       - name: Setup release keystore
         working-directory: ./src/app

@@ -1,7 +1,5 @@
 package ch.snepilatch.app.ui.shared
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
@@ -20,7 +18,6 @@ import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -35,7 +32,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import ch.snepilatch.app.R
-import ch.snepilatch.app.logic.shared.ThemeController
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
 import kotify.api.jam.JamMember
 import kotify.api.jam.JamSession
@@ -43,8 +40,8 @@ import kotify.api.jam.JamSession
 /** The strip above the mini player while the account is in a jam: whose jam, and who is in it. */
 @Composable
 fun JamBanner(jam: JamSession, onClick: () -> Unit, modifier: Modifier = Modifier, onResume: (() -> Unit)? = null) {
-    val theme by ThemeController.themeColors.collectAsState()
-    val accent by animateColorAsState(theme.primary, tween(800), label = "jamBanner")
+    val theme = LocalThemeColors.current
+    val accent = theme.primary
     Row(
         modifier
             // Sits half way into the mini player's top padding, so the two read as one stack.

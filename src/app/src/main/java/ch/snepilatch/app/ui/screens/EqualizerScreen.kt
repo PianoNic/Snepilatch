@@ -29,7 +29,6 @@ import ch.snepilatch.app.logic.playback.MusicPlaybackService
 import ch.snepilatch.app.ui.theme.*
 import ch.snepilatch.app.logic.shared.AppSettings
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
-import ch.snepilatch.app.logic.shared.ThemeController
 import kotlin.math.abs
 import kotlin.math.roundToInt
 import ch.snepilatch.app.ui.shared.SettingToggleRow
@@ -43,7 +42,7 @@ fun EqualizerScreen(vm: PlaybackViewModel) {
     val eqMode by AppSettings.eqMode.collectAsState()
     val enabled = eqMode == AppSettings.EQ_IN_APP
     val bands by AppSettings.eqBands.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     // Reported by the service; on API 26–27 DynamicsProcessing doesn't exist and the EQ stays inert.
     val supported = MusicPlaybackService.instance?.equalizerSupported ?: true
     val preamp = EqualizerHeadroom.inputGainDb(bands)

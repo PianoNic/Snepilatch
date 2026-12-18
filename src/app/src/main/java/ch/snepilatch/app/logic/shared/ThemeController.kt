@@ -11,8 +11,8 @@ import kotlinx.coroutines.launch
 /**
  * Process-scoped store for the album-art-derived accent palette (like [Navigator] / [AppSettings]).
  * [PlaybackViewModel] feeds it the current track's art via [updateFromArt] on each track change; the
- * many screens that tint themselves read [themeColors]. Extraction runs on its own IO scope, off the
- * playback path.
+ * theme fades to [themeColors]. Extraction runs on its own IO scope, off the
+ * playback path. Screens read the cross-faded copy, `LocalThemeColors`, not this flow.
  */
 object ThemeController {
 

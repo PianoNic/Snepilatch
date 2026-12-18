@@ -41,12 +41,12 @@ import ch.snepilatch.app.logic.download.Downloads
 import ch.snepilatch.app.logic.download.offlineAlbum
 import ch.snepilatch.app.logic.download.toTrackInfo
 import ch.snepilatch.app.logic.playback.RecentPlays
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.logic.shared.spfyId
 import ch.snepilatch.app.ui.shared.Avatar
 import ch.snepilatch.app.ui.shared.LocalOpenProfileMenu
 import ch.snepilatch.app.ui.shared.SpfyImage
 import ch.snepilatch.app.ui.shared.TrackRow
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchBlack
 import ch.snepilatch.app.ui.theme.SnepilatchGray
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
@@ -195,7 +195,7 @@ private fun LazyListScope.openedAlbum(open: OfflineAlbum, vm: PlaybackViewModel,
 private fun OfflineHeader(vm: PlaybackViewModel, filter: OfflineFilter, onFilter: (OfflineFilter) -> Unit) {
     val account by vm.account.collectAsState()
     val openMenu = LocalOpenProfileMenu.current
-    val accent = ThemeController.themeColors.collectAsState().value.primary
+    val accent = LocalThemeColors.current.primary
     Row(
         Modifier.fillMaxWidth().background(SnepilatchBlack).padding(vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

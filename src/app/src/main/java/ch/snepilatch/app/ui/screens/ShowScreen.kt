@@ -43,7 +43,6 @@ import ch.snepilatch.app.logic.podcast.episodeProgress
 import ch.snepilatch.app.logic.podcast.isNewEpisode
 import ch.snepilatch.app.logic.podcast.releaseDay
 import ch.snepilatch.app.logic.podcast.releaseLabel
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.logic.shared.shareLink
 import ch.snepilatch.app.logic.shared.spfyLink
 import ch.snepilatch.app.logic.shared.stripHtml
@@ -321,7 +320,7 @@ private fun ShowEpisodeRow(
     pageUri: String,
 ) {
     val context = LocalContext.current
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val accent = theme.primary
     val currentUri by vm.currentTrackUri.collectAsState()
     val playing by vm.isPlayingFlow.collectAsState()
@@ -398,7 +397,7 @@ private fun EpisodeActions(
     onMore: () -> Unit,
     onPlay: () -> Unit,
 ) {
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val accent = theme.primary
     Row(verticalAlignment = Alignment.CenterVertically) {
         IconButton(onClick = onToggleSaved) {

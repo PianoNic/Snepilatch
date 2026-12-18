@@ -1,5 +1,6 @@
 package ch.snepilatch.app.ui.shared
 
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.viewmodel.showPlaylistPickerForTrack
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -50,7 +51,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.layout.onSizeChanged
 import ch.snepilatch.app.data.TrackInfo
 import ch.snepilatch.app.logic.shared.GestureSettings
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.ui.theme.SnepilatchBlack
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
@@ -78,7 +78,7 @@ fun SwipeableTrackRow(
         Box(modifier) { content() }
         return
     }
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val endToStart by GestureSettings.swipeLeftAction.collectAsState()
     val startToEnd by GestureSettings.swipeRightAction.collectAsState()
     var showJam by remember { mutableStateOf(false) }

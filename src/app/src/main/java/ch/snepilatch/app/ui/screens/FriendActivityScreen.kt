@@ -38,8 +38,8 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.R
 import ch.snepilatch.app.logic.shared.spfyId
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.viewmodel.DetailRoutes
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.ui.shared.SpfyImage
 import ch.snepilatch.app.ui.shared.SpinningDisc
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
@@ -108,7 +108,7 @@ fun FriendActivityScreen(vm: PlaybackViewModel, friendsVm: FriendActivityViewMod
  */
 @Composable
 private fun FriendRow(friend: FriendActivity, onClick: () -> Unit) {
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 16.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,

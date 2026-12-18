@@ -48,7 +48,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.R
-import ch.snepilatch.app.logic.shared.ThemeController
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchElevated
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
@@ -174,7 +174,7 @@ private fun SavedInList(state: SavedInViewModel.State, savedIn: SavedInViewModel
 
 @Composable
 private fun SavedInRow(row: CurationContext, ticked: Boolean, onClick: () -> Unit) {
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     Row(
         Modifier.fillMaxWidth().clickable(onClick = onClick).padding(horizontal = 20.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,

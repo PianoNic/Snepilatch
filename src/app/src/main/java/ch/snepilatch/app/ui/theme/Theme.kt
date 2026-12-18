@@ -1,17 +1,23 @@
 package ch.snepilatch.app.ui.theme
 
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import ch.snepilatch.app.data.ThemeColors
 import ch.snepilatch.app.logic.shared.ThemeController
+
+/**
+ * The album-art palette as it is on screen right now: [ThemeController.themeColors] cross-faded by
+ * [SnepilatchTheme]. Screens read this one, not the flow, so a track change fades everywhere at once.
+ */
+val LocalThemeColors = compositionLocalOf { ThemeColors() }
 
 /**
  * The app paints itself dark everywhere, so the Material scheme is dark-only: no dynamic colour and
@@ -52,12 +58,16 @@ private fun schemeWith(accent: Color) = darkColorScheme(
  */
 @Composable
 fun SnepilatchTheme(content: @Composable () -> Unit) {
-    val palette by ThemeController.themeColors.collectAsState()
-    val accent by animateColorAsState(palette.primary, tween(800), label = "themeAccent")
+    val target by ThemeController.themeColors.collectAsState()
+    val palette = animatePalette(target)
     MaterialTheme(
-        colorScheme = schemeWith(accent),
+        colorScheme = schemeWith(palette.primary),
         typography = Typography
     ) {
-        CompositionLocalProvider(LocalTextStyle provides TextStyle.Default, content = content)
+        CompositionLocalProvider(
+            LocalTextStyle provides TextStyle.Default,
+            LocalThemeColors provides palette,
+            content = content,
+        )
     }
 }

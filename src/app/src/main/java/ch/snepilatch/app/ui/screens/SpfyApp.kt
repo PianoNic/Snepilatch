@@ -1,11 +1,11 @@
 package ch.snepilatch.app.ui.screens
 
 import ch.snepilatch.app.logic.playback.RETRYING_NOW
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchElevated
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.ui.draw.shadow
@@ -53,7 +53,6 @@ import ch.snepilatch.app.ui.shared.miniCardBaseColor
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
 import androidx.lifecycle.viewmodel.compose.viewModel
 import ch.snepilatch.app.logic.shared.GestureSettings
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.viewmodel.DetailViewModel
 import ch.snepilatch.app.viewmodel.LibraryViewModel
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
@@ -524,11 +523,8 @@ private fun PlayerMorph(
     val f = expand.value
     if (f <= 0.001f) return
     val density = LocalDensity.current
-    val theme by ThemeController.themeColors.collectAsState()
-    val cardBg by animateColorAsState(
-        miniCardBaseColor(theme.primary),
-        tween(800), label = "morphCardBg"
-    )
+    val theme = LocalThemeColors.current
+    val cardBg = miniCardBaseColor(theme.primary)
     // The card's fill crossfades from the solid mini-card colour into the live
     // player background (Canvas video or blurred art) as the card grows — so the
     // bar's background "becomes" the player's background in place, anchored to the

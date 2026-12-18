@@ -38,7 +38,6 @@ import ch.snepilatch.app.ui.theme.*
 import ch.snepilatch.app.logic.relay.RelayJam
 import ch.snepilatch.app.logic.shared.formatTime
 import ch.snepilatch.app.logic.shared.LokiLogger
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.viewmodel.clearQueue
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
 import kotlin.math.roundToInt
@@ -373,7 +372,7 @@ private fun SwipeableQueueRow(
     onAdd: (() -> Unit)?,
     modifier: Modifier = Modifier,
 ) {
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val swipeEnabled = drag?.dragging != true
     SwipeableActionRow(
         modifier = modifier
@@ -463,7 +462,7 @@ private fun QueueRow(
             Text(track.name, color = SnepilatchWhite, fontSize = 15.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track.artist, color = SnepilatchLightGray, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        DownloadStatus(track, ThemeController.themeColors.collectAsState().value.primary)
+        DownloadStatus(track, LocalThemeColors.current.primary)
         // A smart shuffle recommendation, marked so it is not mistaken for a track of the context.
         if (track.isRecommended) {
             Icon(
@@ -513,7 +512,7 @@ private fun NowPlayingRow(track: ch.snepilatch.app.data.TrackInfo, modifier: Mod
             Text(track.name, color = SnepilatchWhite, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(track.artist, color = SnepilatchLightGray, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
-        DownloadStatus(track, ThemeController.themeColors.collectAsState().value.primary)
+        DownloadStatus(track, LocalThemeColors.current.primary)
     }
 }
 

@@ -2,6 +2,7 @@
 
 package ch.snepilatch.app.ui.shared
 
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -47,7 +48,6 @@ import androidx.compose.ui.unit.sp
 import ch.snepilatch.app.R
 import ch.snepilatch.app.ui.theme.SnepilatchElevated
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -56,8 +56,8 @@ fun DevicesDialog(vm: PlaybackViewModel) {
     val devices by vm.devices.collectAsState()
     val playback by vm.playback.collectAsState()
     val transferError by vm.transferError.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
-    val accentColor by androidx.compose.animation.animateColorAsState(theme.primary, androidx.compose.animation.core.tween(800), label = "devAccent")
+    val theme = LocalThemeColors.current
+    val accentColor = theme.primary
     val sheetState = rememberBottomSheetState(
         initialValue = SheetValue.Hidden,
         enabledValues = setOf(SheetValue.Hidden, SheetValue.Expanded),

@@ -6,7 +6,6 @@ import ch.snepilatch.app.viewmodel.showPlaylistPickerForTrack
 import ch.snepilatch.app.viewmodel.openArtistFromCurrentTrack
 import ch.snepilatch.app.viewmodel.navigateToContext
 import ch.snepilatch.app.viewmodel.openAlbumFromCurrentTrack
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
@@ -79,7 +78,6 @@ import ch.snepilatch.app.ui.shared.rememberSmoothPositionMs
 import ch.snepilatch.app.ui.theme.*
 import ch.snepilatch.app.logic.shared.formatTime
 import androidx.lifecycle.viewmodel.compose.viewModel
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.logic.shared.AppSettings
 import ch.snepilatch.app.logic.shared.PlayerButtonSettings
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
@@ -371,9 +369,9 @@ fun PlayerBackground(vm: PlaybackViewModel, modifier: Modifier = Modifier) {
     val track by vm.currentTrack.collectAsState()
     val isPlaying by vm.isPlayingFlow.collectAsState()
     val isPaused by vm.isPausedFlow.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
-    val animatedPrimary by animateColorAsState(theme.primary, tween(800), label = "bgPrimary")
-    val animatedPrimaryDark by animateColorAsState(theme.primaryDark, tween(800), label = "bgPrimaryDark")
+    val theme = LocalThemeColors.current
+    val animatedPrimary = theme.primary
+    val animatedPrimaryDark = theme.primaryDark
     val gradientBg by AppSettings.playerGradientBg.collectAsState()
     val canvasVideoUrl by vm.canvasUrl.collectAsState()
     val canvasOn by AppSettings.canvasEnabled.collectAsState()
@@ -501,13 +499,13 @@ fun NowPlayingScreen(
     val streamLoading by vm.isStreamLoading.collectAsState()
     // Spinner spans the whole ad skip: isAd covers the ad dwell, streamLoading the post-ad resolve.
     val spinnerActive = streamLoading || isAd
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
 
     val nextPreview by vm.nextTrackPreview.collectAsState()
     val secondNextPreview by vm.secondNextTrackPreview.collectAsState()
     val previousPreview by vm.prevTrackPreview.collectAsState()
 
-    val animatedPrimary by animateColorAsState(theme.primary, tween(800), label = "primary")
+    val animatedPrimary = theme.primary
     val buttonBg = Color.White.copy(alpha = 0.12f)
     val buttonColors = IconButtonDefaults.filledTonalIconButtonColors(containerColor = buttonBg, contentColor = SnepilatchWhite)
     val detailButtonColors = IconButtonDefaults.filledTonalIconButtonColors(

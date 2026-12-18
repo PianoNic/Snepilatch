@@ -2,8 +2,8 @@
 
 package ch.snepilatch.app.ui.shared
 
+import ch.snepilatch.app.ui.theme.LocalThemeColors
 import ch.snepilatch.app.ui.theme.SnepilatchWhite
-import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
@@ -55,7 +55,6 @@ import androidx.compose.ui.unit.sp
 import ch.snepilatch.app.R
 import ch.snepilatch.app.ui.theme.SnepilatchElevated
 import ch.snepilatch.app.ui.theme.SnepilatchLightGray
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -83,11 +82,8 @@ fun MiniPlayer(
     val dragging = remember { mutableStateOf(false) }
     val trackOffset = remember { derivedStateOf { if (dragging.value) dragOffset.floatValue else settledOffset.value } }
     var settleJob by remember { mutableStateOf<Job?>(null) }
-    val theme by ThemeController.themeColors.collectAsState()
-    val animatedCardBg by animateColorAsState(
-        miniCardBaseColor(theme.primary),
-        tween(800), label = "miniCardBg"
-    )
+    val theme = LocalThemeColors.current
+    val animatedCardBg = miniCardBaseColor(theme.primary)
 
     MiniPlayerContent(
         vm,
@@ -178,8 +174,8 @@ fun MiniPlayerContent(
     val displayTitle = trackInfo.name
     val displayArtist = trackInfo.artist
     val displayArtUrl: String? = trackInfo.albumArt
-    val theme by ThemeController.themeColors.collectAsState()
-    val animatedPrimary by animateColorAsState(theme.primary, tween(800), label = "miniPrimary")
+    val theme = LocalThemeColors.current
+    val animatedPrimary = theme.primary
     val streamLoading by vm.isStreamLoading.collectAsState()
     val spinnerActive = streamLoading || isAd
     val jamControls = jamAllowsControls()

@@ -63,7 +63,6 @@ import ch.snepilatch.app.ui.shared.TrackRow
 import ch.snepilatch.app.ui.theme.*
 import ch.snepilatch.app.logic.shared.stripHtml
 import androidx.lifecycle.viewmodel.compose.viewModel
-import ch.snepilatch.app.logic.shared.ThemeController
 import ch.snepilatch.app.viewmodel.DetailRoutes
 import ch.snepilatch.app.viewmodel.DetailViewModel
 import ch.snepilatch.app.viewmodel.PlaybackViewModel
@@ -109,8 +108,8 @@ fun DetailScreen(vm: PlaybackViewModel) {
     val isLoading by detailVm.isLoading.collectAsState()
     val loadError by detailVm.loadError.collectAsState()
     val isLoadingMore by detailVm.isLoadingMore.collectAsState()
-    val theme by ThemeController.themeColors.collectAsState()
-    val accentColor by androidx.compose.animation.animateColorAsState(theme.primary, androidx.compose.animation.core.tween(800), label = "detailAccent")
+    val theme = LocalThemeColors.current
+    val accentColor = theme.primary
     val isArtist = detail.type == "artist"
     val canEditItems = detail.canEditPlaylistItems()
 
@@ -723,7 +722,7 @@ private fun ArtistTrackRow(
     val currentUri by vm.currentTrackUri.collectAsState()
     val playing by vm.isPlayingFlow.collectAsState()
     val isPlaying = currentUri == track.uri && playing
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val accent = theme.primary
 
     SwipeableTrackRow(track, vm) {
@@ -794,7 +793,7 @@ private fun AlbumTrackRow(
     val currentUri by vm.currentTrackUri.collectAsState()
     val playing by vm.isPlayingFlow.collectAsState()
     val isPlaying = currentUri == track.uri && playing
-    val theme by ThemeController.themeColors.collectAsState()
+    val theme = LocalThemeColors.current
     val accent = theme.primary
 
     SwipeableTrackRow(track, vm) {

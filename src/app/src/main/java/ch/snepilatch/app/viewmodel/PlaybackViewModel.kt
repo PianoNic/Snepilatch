@@ -3358,7 +3358,9 @@ class PlaybackViewModel(
             LokiLogger.i(TAG, "[Ad] ignoring ad track in resolveAndPlay: $trackUri")
             return
         }
-        if (trackUri == currentStreamUri) {
+        // A new play of the same song (after an ad break, or a queued copy) is not loaded anymore: the ad's
+        // clip or its own end took its place in ExoPlayer (#1317).
+        if (trackUri == currentStreamUri && !event.newPlay) {
             isStreamLoading.value = false
             // The instant-tap path already loaded this track and armed its capture from the tapped row,
             // which carries no duration on the Search and home-feed paths. This echo is the first thing
